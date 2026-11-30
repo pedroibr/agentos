@@ -1,5 +1,12 @@
 # Updates
 
+## 10.6.0 - 2026-11-30
+
+- Redesign the tutor interface for desktop and mobile, with configurable colors, vertically centered message text, and a subtle focus indicator.
+- In Both mode, switch between text and voice within the same conversation. Voice calls appear as cards with an automatic summary and a separate transcript. Dictation is available in the text composer.
+- Add opt-in conversations about saved lesson feedback per agent, in Text, Voice, or Both mode. Each conversation uses the saved transcript and feedback, supports its own system prompt and model settings, and stays in memory until the page is reloaded or closed.
+- Use the recorded analysis model for feedback chat text by default, with independent overrides for text and Realtime. Feedback chat usage is tracked separately from the saved lesson.
+
 ## 10.5.5 - 2026-11-30
 
 - Fix mobile saved-session feedback layout so the title and scrollable content fit above the controls, and balance the transcript and feedback panels.

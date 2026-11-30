@@ -43,3 +43,4 @@
 [2026-11-30][v10.6.0-beta.3] Keep authenticated WordPress REST usage reporting active at call and feedback conversation shutdown.
 [2026-11-30][v10.6.0-beta.4] Added per-agent text and Realtime model overrides for feedback conversations. Text uses the recorded analysis model by default when available.
 [2026-11-30][v10.6.0-beta.5] Preserve each feedback conversation and draft while browsing the lesson, and fix the feedback buttons on mobile.
+[2026-11-30][v10.6.0] Released the tutor redesign, hybrid calls and dictation, temporary feedback conversations, and shared composer refinements.

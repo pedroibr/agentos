@@ -656,8 +656,7 @@
 .agentos-sidebar__dismiss:focus-visible,
 .agentos-sidebar-toggle:focus-visible,
 .agentos-sidebar__new:focus-visible,
-.agentos-session-item:focus-visible,
-.agentos-text-input:focus-visible {
+.agentos-session-item:focus-visible {
   outline: 2px solid rgba(32, 33, 35, 0.22);
   outline-offset: 2px;
 }
@@ -1204,7 +1203,12 @@
   border-radius: 22px;
   box-shadow: 0 8px 30px rgba(35, 60, 42, .07);
 }
+.agentos-wrap:is([data-mode="text"], [data-mode="both"]) .agentos-text-ui.is-visible:focus-within {
+  border-color: var(--agentos-border-strong);
+  border-color: color-mix(in srgb, var(--agentos-accent) 35%, var(--agentos-surface));
+}
 .agentos-wrap:is([data-mode="text"], [data-mode="both"]) .agentos-text-input {
+  align-self: center;
   flex: 1 1 auto;
   width: 0;
   min-width: 0;
@@ -1213,6 +1217,7 @@
   max-height: 120px;
   padding: 7px 0;
   border: 0;
+  outline: none;
   box-shadow: none;
   resize: none;
   overflow-y: auto;
