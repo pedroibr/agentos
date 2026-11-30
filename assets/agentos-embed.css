@@ -1172,6 +1172,8 @@
 .agentos-call-card strong, .agentos-call-card span { display: block; }
 .agentos-call-card span { margin-top: 8px; font-weight: 400; line-height: 1.45; }
 .agentos-call-card:focus-visible, .agentos-call-end:focus-visible { outline: 3px solid var(--agentos-text); outline-offset: 3px; }
+/* Saved lessons are read-only; keep controls accessible if a live session is still running. */
+.agentos-wrap[data-feedback-mode="panel"]:is([data-session-state="idle"], [data-session-state="paused"], [data-session-state="stopped"]) .agentos-toolbar { display: none; }
 .agentos-wrap[data-mode="both"] .agentos-toolbar__group .agentos-stop { display: none; }
 .agentos-wrap[data-mode="both"] .agentos-composer__actions .agentos-start { min-width: 44px; width: 44px; height: 44px; padding: 0; }
 .agentos-wrap[data-mode="both"] .agentos-composer__actions .agentos-start .agentos-btn__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
@@ -1269,4 +1271,35 @@
   .agentos-wrap:is([data-mode="text"], [data-mode="both"]) .agentos-text-ui.is-visible { gap: 4px; padding: 8px 10px 8px 14px; }
   .agentos-wrap:is([data-mode="text"], [data-mode="both"]) .agentos-composer__actions { gap: 3px; }
   .agentos-wrap:is([data-mode="text"], [data-mode="both"]) .agentos-composer__actions .agentos-btn { width: 40px; min-width: 40px; flex: none; }
+}
+.agentos-feedback-chat-open { margin-top: 16px; }
+.agentos-feedback-chat {
+  width: min(900px, calc(100% - 48px));
+  height: min(760px, calc(100dvh - 48px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 18px 80px rgb(0 0 0 / 18%);
+}
+.agentos-feedback-chat::backdrop { background: rgb(0 0 0 / 38%); }
+.agentos-feedback-chat .agentos-wrap { height: 100%; }
+.agentos-feedback-chat .agentos-wrap[data-sidebar-open="0"] .agentos-shell {
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  border: 0;
+}
+.agentos-feedback-chat__close { flex: 0 0 auto; }
+@media (max-width: 720px) {
+  .agentos-feedback-chat {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    margin: 0;
+  }
+  .agentos-feedback-chat .agentos-session-meta { display: none; }
 }

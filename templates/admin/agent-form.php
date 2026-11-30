@@ -220,6 +220,23 @@ $title = $is_edit ? __('Edit Agent', 'agentos') : __('Add New Agent', 'agentos')
         </td>
       </tr>
       <tr>
+        <th scope="row"><?php esc_html_e('Chat about feedback', 'agentos'); ?></th>
+        <td><label><input type="checkbox" name="agent[feedback_chat_enabled]" value="1" <?php checked(!empty($agent['feedback_chat_enabled'])); ?>> <?php esc_html_e('Allow a temporary conversation about a saved lesson and its feedback.', 'agentos'); ?></label></td>
+      </tr>
+      <tr>
+        <th scope="row"><label for="agentos-feedback-chat-mode"><?php esc_html_e('Feedback conversation mode', 'agentos'); ?></label></th>
+        <td><select id="agentos-feedback-chat-mode" name="agent[feedback_chat_mode]">
+          <?php foreach (['text' => __('Text only', 'agentos'), 'voice' => __('Voice only', 'agentos'), 'both' => __('Voice + Text', 'agentos')] as $value => $label) : ?>
+            <option value="<?php echo esc_attr($value); ?>" <?php selected($agent['feedback_chat_mode'] ?? 'text', $value); ?>><?php echo esc_html($label); ?></option>
+          <?php endforeach; ?>
+        </select></td>
+      </tr>
+      <tr>
+        <th scope="row"><label for="agentos-feedback-chat-prompt"><?php esc_html_e('Feedback conversation system prompt', 'agentos'); ?></label></th>
+        <td><textarea id="agentos-feedback-chat-prompt" name="agent[feedback_chat_system_prompt]" rows="5" class="large-text"><?php echo esc_textarea($agent['feedback_chat_system_prompt'] ?? ''); ?></textarea>
+          <p class="description"><?php esc_html_e('Instructions for the temporary feedback conversation, separate from the lesson and analysis prompts.', 'agentos'); ?></p></td>
+      </tr>
+      <tr>
         <th scope="row"><label for="agentos-post-types"><?php esc_html_e('Allowed Post Types', 'agentos'); ?></label></th>
         <td>
           <select id="agentos-post-types" name="agent[post_types][]" multiple size="5" style="min-width:260px;">

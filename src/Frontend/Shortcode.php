@@ -93,6 +93,8 @@ class Shortcode
             'show_token_usage' => $this->settings->canShowTokenUsage(),
             'show_transcript' => !empty($agent['show_transcript']),
             'analysis_enabled' => !empty($agent['analysis_enabled']),
+            'feedback_chat_enabled' => !empty($agent['feedback_chat_enabled']),
+            'feedback_chat_mode' => $agent['feedback_chat_mode'] ?? 'text',
             'require_subscription' => !empty($agent['require_subscription']),
             'session_token_cap' => isset($agent['session_token_cap']) ? (int) $agent['session_token_cap'] : 0,
             'transcription_hint' => sanitize_textarea_field($agent['transcription_hint'] ?? ''),

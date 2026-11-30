@@ -38,3 +38,6 @@
 [2026-11-03][v10.5.3] Capture a valid guest email from the URL when saving a transcript, retain account email priority for logged-in users, add an administrator-only frontend token display setting, and reorder MCP Connections before Settings.
 [2026-11-29][v10.5.4] Restore initial prompt and marked partial context on voice resume, raise the Realtime response cap to 4,096, tune server VAD, improve mobile transcript following, and resolve WordPress user identity in AgentOS administration.
 [2026-11-30][v10.5.5] Keep saved feedback above mobile controls, balance the feedback and transcript panels, and remove excess page height below the tutor.
+
+[2026-11-30][v10.6.0-beta.2] Added temporary conversations about saved lesson feedback in text, voice, or both, using independent usage sessions and the existing tutor controls.
+[2026-11-30][v10.6.0-beta.3] Keep authenticated WordPress REST usage reporting active at call and feedback conversation shutdown.

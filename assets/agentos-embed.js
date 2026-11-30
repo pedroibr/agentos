@@ -53,13 +53,17 @@
     return date.toLocaleString();
   }
 
-  document.querySelectorAll('.agentos-wrap').forEach((wrap) => {
-    let cfg = {};
-    try {
-      cfg = JSON.parse(wrap.dataset.config || '{}');
-    } catch (_) {
-      cfg = {};
+  function initEmbed(wrap, feedbackLessonId = null, inheritedConfig = null) {
+    let cfg = inheritedConfig;
+    if (!cfg) {
+      try { cfg = JSON.parse(wrap.dataset.config || '{}'); }
+      catch (_) { cfg = {}; }
     }
+
+    const feedbackRequest = feedbackLessonId ? { purpose: 'feedback_chat', feedback_lesson_id: feedbackLessonId } : {};
+    // Capture the untouched markup so each temporary conversation starts with its own controls and state.
+    const feedbackTemplate = !feedbackLessonId && cfg.feedback_chat_enabled && cfg.viewer_is_authenticated
+      ? wrap.cloneNode(true) : null;
 
     const transcriptAttr = wrap.getAttribute('data-show-transcript');
     const restBase = (cfg.rest || '').replace(/\/$/, '');
@@ -182,6 +186,7 @@
     };
     let savedSessions = [];
     let selectedSessionId = null;
+    let feedbackConversation = null;
     let sessionStats = createSessionStats();
     const compactLayoutQuery = window.matchMedia ? window.matchMedia('(max-width: 1100px)') : null;
     let sidebarOpen = compactLayoutQuery ? !compactLayoutQuery.matches : true;
@@ -212,7 +217,7 @@
     }
 
     function syncShellHeight() {
-      if (!els.shell) return;
+      if (!els.shell || feedbackLessonId) return;
       const viewportHeight = Math.round(
         (window.visualViewport && window.visualViewport.height) ||
         window.innerHeight ||
@@ -334,7 +339,8 @@
       if (!payload) return Promise.resolve();
       const url = restBase + '/usage/session';
       const body = JSON.stringify(payload);
-      if (!final && navigator.sendBeacon) {
+      // WordPress cookie authentication requires the REST nonce in a header.
+      if (!viewerIsAuthenticated && !final && navigator.sendBeacon) {
         try {
           const blob = new Blob([body], { type: 'application/json' });
           navigator.sendBeacon(url, blob);
@@ -477,7 +483,7 @@
       };
       const url = restBase + '/usage/report';
       const body = JSON.stringify(payload);
-      if (options.beacon && navigator.sendBeacon) {
+      if (options.beacon && !viewerIsAuthenticated && navigator.sendBeacon) {
         try {
           const blob = new Blob([JSON.stringify({ ...payload, _wpnonce: nonce })], { type: 'application/json' });
           if (navigator.sendBeacon(url, blob)) return true;
@@ -619,6 +625,71 @@
         content.textContent = feedbackPlaceholderDefault || 'Save a session to review transcript analysis here.';
       }
       els.feedbackContent.appendChild(content);
+      if (feedbackTemplate && item && item.analysis_status === 'succeeded' && item.analysis_feedback) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'agentos-btn agentos-feedback-chat-open';
+        open.textContent = 'Chat about feedback';
+        open.addEventListener('click', () => openFeedbackConversation(item, open));
+        els.feedbackContent.appendChild(open);
+      }
+    }
+
+    function closeFeedbackConversation({ restoreFocus = false } = {}) {
+      if (!feedbackConversation) return;
+      const { dialog, dispose, opener } = feedbackConversation;
+      feedbackConversation = null;
+      dialog.remove();
+      void dispose().catch(() => logWarn('Unable to finalize feedback usage'));
+      if (restoreFocus && opener.isConnected) opener.focus();
+    }
+
+    function openFeedbackConversation(item, opener) {
+      if (pc || micStream || activeCallId || inputRecording || inputRecorderAcquiring || inputRecorderPending) {
+        const notice = document.createElement('p');
+        notice.setAttribute('role', 'status');
+        notice.textContent = 'End the current call or recording before opening this conversation.';
+        opener.after(notice);
+        opener.disabled = true;
+        setTimeout(() => { notice.remove(); opener.disabled = false; }, 3500);
+        return;
+      }
+      closeFeedbackConversation();
+      const instance = feedbackTemplate.cloneNode(true);
+      const feedbackMode = ['text', 'voice', 'both'].includes(cfg.feedback_chat_mode) ? cfg.feedback_chat_mode : 'text';
+      instance.dataset.mode = feedbackMode;
+      instance.dataset.showTranscript = '1';
+      instance.removeAttribute('data-config');
+      instance.querySelectorAll('.agentos-sidebar, .agentos-sidebar-toggle, .agentos-sidebar-backdrop, .agentos-save, .agentos-feedback, .agentos-transcript__hint')
+        .forEach(element => element.remove());
+
+      const input = instance.querySelector('.agentos-text-input');
+      if (input) {
+        const label = instance.querySelector('label[for]');
+        input.id = 'agentos-feedback-input-' + uuidv4();
+        label?.setAttribute('for', input.id);
+      }
+
+      const dialog = document.createElement('dialog');
+      dialog.className = 'agentos-feedback-chat';
+      dialog.setAttribute('aria-label', 'Chat about feedback');
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'agentos-btn agentos-feedback-chat__close';
+      close.textContent = 'Back to lesson';
+      close.addEventListener('click', () => closeFeedbackConversation({ restoreFocus: true }));
+      dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        closeFeedbackConversation({ restoreFocus: true });
+      });
+      dialog.append(instance);
+      document.body.appendChild(dialog);
+      const dispose = initEmbed(instance, item.id, { ...cfg, show_transcript: true });
+      const header = instance.querySelector('.agentos-workspace__inner--header') || instance;
+      header.appendChild(close);
+      feedbackConversation = { dialog, dispose, opener };
+      dialog.showModal();
+      close.focus();
     }
 
     function setFeedbackMode(mode) {
@@ -788,13 +859,18 @@
     }
 
     function activateCurrentSessionView(options = {}) {
+      closeFeedbackConversation();
       const wasViewingSavedSession = !!selectedSessionId;
       selectedSessionId = null;
       setFeedbackMode('inline');
-      if (els.workspaceTitle) els.workspaceTitle.textContent = 'Current session';
+      if (els.workspaceTitle) els.workspaceTitle.textContent = feedbackLessonId ? 'Chat about feedback' : 'Current session';
       if (els.transcriptTitle) els.transcriptTitle.textContent = 'Conversation';
       if (els.transcriptStatus) els.transcriptStatus.textContent = sessionActive ? 'Live' : 'Ready';
-      if (els.sessionSummary) els.sessionSummary.textContent = 'Current live session';
+      if (els.sessionSummary) els.sessionSummary.textContent = feedbackLessonId ? 'Temporary conversation' : 'Current live session';
+      if (feedbackLessonId) {
+        const eyebrow = $('.agentos-voice-stage__eyebrow', wrap);
+        if (eyebrow) eyebrow.textContent = 'Temporary conversation';
+      }
       renderFeedback(null);
       const needsTranscriptRender = canRenderTranscript && (
         !!options.forceRender ||
@@ -859,6 +935,7 @@
     async function transcribeRecordedAudio(blob, generation) {
       const filename = blob.type && blob.type.indexOf('mp4') !== -1 ? 'recording.m4a' : 'recording.webm';
       const formData = new FormData();
+      for (const [key, value] of Object.entries(feedbackRequest)) formData.append(key, String(value));
       formData.append('post_id', String(postId));
       formData.append('agent_id', agentId);
       formData.append('anon_id', getAnonId());
@@ -1167,6 +1244,7 @@
     }
 
     function activateSavedSession(sessionId) {
+      closeFeedbackConversation();
       const item = savedSessions.find((entry) => String(entry.id) === String(sessionId));
       if (!item) {
         activateCurrentSessionView();
@@ -1607,7 +1685,7 @@
       if (els.start) els.start.disabled = false;
       setStartButtonLabel('Resume voice');
       setStatus(hadUnconfirmedResponse
-        ? 'Connection ended before final provider usage arrived. The usage total is marked incomplete; save this session before starting another.'
+        ? (feedbackLessonId ? 'Connection ended before final usage arrived. Close and reopen this conversation to continue.' : 'Connection ended before final provider usage arrived. The usage total is marked incomplete; save this session before starting another.')
         : (hadOpenSpeech ? 'Connection ended while you were speaking. The incomplete utterance is retained as partial context.' : 'Connection ended. You can resume this session.'));
       activateCurrentSessionView();
       if (mode === 'both') renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
@@ -1621,6 +1699,7 @@
         body: JSON.stringify({
           post_id: postId,
           agent_id: agentId,
+          ...feedbackRequest,
           ctx: getCtxFromURL(contextParams),
           anon_id: anonId,
           session_id: SESSION_ID,
@@ -1716,7 +1795,7 @@
       if (mode === 'text') return await sendTextMessageViaResponses(msg);
       if (mode === 'both') {
         if (activeCallId) { setStatus('End the voice call before sending a message.'); return false; }
-        if (voiceUsageMissing) { setStatus('Voice usage could not be confirmed. Save this conversation before continuing.'); return false; }
+        if (voiceUsageMissing) { setStatus(feedbackLessonId ? 'Voice usage could not be confirmed. Close and reopen this conversation to continue.' : 'Voice usage could not be confirmed. Save this conversation before continuing.'); return false; }
         if (realtimeUsageQueue.length && !(await drainRealtimeUsage({ heartbeat: true }))) {
           setStatus('Voice usage could not be reported. Retry before sending a message.');
           return false;
@@ -1786,6 +1865,7 @@
       let responseSucceeded = false;
       try {
         const requestBody = {
+            ...feedbackRequest,
             post_id: postId,
             agent_id: agentId,
             session_id: SESSION_ID,
@@ -1896,7 +1976,7 @@
       sessionGeneration = generation;
       try {
         if (mode !== 'text' && (!sessionLifecycle || !transcriptLedger)) throw new Error('Voice support failed to load. Reload the page and try again.');
-        if (voiceUsageMissing) throw new Error('A prior voice response has no confirmed provider usage. Save the transcript and start a new session to continue.');
+        if (voiceUsageMissing) throw new Error(feedbackLessonId ? 'Voice usage could not be confirmed. Close and reopen this conversation to continue.' : 'A prior voice response has no confirmed provider usage. Save the transcript and start a new session to continue.');
         if (SESSION_ID && sessionTicket && realtimeUsageQueue.length) {
           const reported = await drainRealtimeUsage({ heartbeat: true });
           if (!reported || realtimeUsageQueue.length) throw new Error('Pending voice usage could not be confirmed. Retry when the network is available.');
@@ -2058,7 +2138,7 @@
         try {
           const response = await fetch(restBase + '/text-response', {
             method: 'POST', headers: {'Content-Type':'application/json','X-WP-Nonce':nonce},
-            body: JSON.stringify({ purpose: 'call_summary', message: 'Summarize the call', post_id: postId, agent_id: agentId,
+            body: JSON.stringify({ ...feedbackRequest, purpose: 'call_summary', message: 'Summarize the call', post_id: postId, agent_id: agentId,
               session_id: sessionId, session_ticket: ticket, anon_id: getAnonId(), ctx: getCtxFromURL(contextParams),
               transcript: entries.map(entry => ({ role: entry.role, text: entry.text, interrupted: !!entry.interrupted, partial: !!entry.partial })) })
           });
@@ -2090,7 +2170,7 @@
         setStatus('The interrupted response did not return final usage. Its cost remains unconfirmed; voice is paused.');
       }
       const reported = await drainRealtimeUsage({ heartbeat: true });
-      if (!reported) setStatus('Voice paused. Usage could not be fully reported; retry saving or resuming this conversation.');
+      if (!reported) setStatus('Voice paused. Usage could not be fully reported.');
       const hadOpenSpeech = inputSpeechActive;
       const pendingPartials = transcriptLedger ? transcriptLedger.markPendingInterrupted() : 0;
       const unplayedResponses = transcriptLedger ? transcriptLedger.discardUnplayedResponses() : 0;
@@ -2274,22 +2354,25 @@
     els.sidebarBackdrop?.addEventListener('click', () => {
       setSidebarOpen(false);
     });
-    window.addEventListener('resize', () => {
-      syncResponsiveLayout();
-      queueLayoutSync();
-    });
-    window.visualViewport?.addEventListener('resize', queueLayoutSync);
-    if (typeof ResizeObserver !== 'undefined' && wrap.parentElement) {
-      const layoutObserver = new ResizeObserver(() => {
+    if (!feedbackLessonId) {
+      window.addEventListener('resize', () => {
+        syncResponsiveLayout();
         queueLayoutSync();
       });
-      layoutObserver.observe(wrap.parentElement);
-    }
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && sidebarOpen && isCompactLayout()) {
-        setSidebarOpen(false);
+      window.visualViewport?.addEventListener('resize', queueLayoutSync);
+      if (typeof ResizeObserver !== 'undefined' && wrap.parentElement) {
+        const layoutObserver = new ResizeObserver(() => {
+          queueLayoutSync();
+        });
+        layoutObserver.observe(wrap.parentElement);
       }
-    });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && sidebarOpen && isCompactLayout()) {
+          setSidebarOpen(false);
+        }
+      });
+
+    }
 
     els.textInput?.addEventListener('keydown', async (event) => {
       if (event.key !== 'Enter' || event.shiftKey) return;
@@ -2307,7 +2390,7 @@
     };
     els.textInput?.addEventListener('input', resizeComposer);
 
-    loadHistory();
+    if (!feedbackLessonId) loadHistory();
 
     if (canRenderTranscript && typeof MutationObserver !== 'undefined') {
       const cancelScrollFromUserIntent = (event) => {
@@ -2345,21 +2428,53 @@
       updateTextRecordButton();
     }
 
-    window.addEventListener('beforeunload', () => {
-      if (!sessionActive || !SESSION_ID || !sessionStats.startTime) return;
-      flushRealtimeUsage({ heartbeat: realtimeUsageQueue.length === 0, beacon: true });
-      sendUsageUpdate('pending', 'aborted');
+    function flushOnUnload() {
+      if (SESSION_ID && sessionTicket) {
+        flushRealtimeUsage({ beacon: true });
+        sendUsageUpdate(feedbackLessonId ? 'final' : 'pending', 'aborted');
+      }
       teardownRealtimeSession();
       cleanupInputRecorder(true);
       cancelScheduledScroll();
       if (layoutRaf) cancelAnimationFrame(layoutRaf);
-      if (transcriptObserver) transcriptObserver.disconnect();
-    });
+      transcriptObserver?.disconnect();
+    }
 
-    syncResponsiveLayout(true);
+    if (!feedbackLessonId) {
+      window.addEventListener('beforeunload', () => {
+        if (feedbackConversation) feedbackConversation.dispose(true);
+        if (sessionActive && SESSION_ID && sessionStats.startTime) flushOnUnload();
+      });
+    }
+
+    if (feedbackLessonId) setSidebarOpen(false);
+    else syncResponsiveLayout(true);
     setSessionState('idle');
     activateCurrentSessionView();
     queueLayoutSync();
-  });
 
+    return async function dispose(unloading = false) {
+      cleanupInputRecorder(true);
+      sessionActive = false;
+      clearRealtimeUsageTimer();
+      if (unloading) { flushOnUnload(); return; }
+      // Stop capture immediately. Keep the data channel open briefly to receive final usage.
+      quiesceRealtimeMedia();
+      micStream?.getTracks().forEach(track => track.stop());
+      // Invalidate pending permission, token, and text requests when no call is connected.
+      if (!dc || dc.readyState !== 'open') teardownRealtimeSession();
+      const finalized = await finalizePendingRealtimeResponse();
+      try {
+        const reported = await drainRealtimeUsage();
+        await sendUsageUpdate('final', finalized && reported ? 'feedback_closed' : 'stopped_with_unconfirmed_usage');
+      } finally {
+        teardownRealtimeSession();
+        cancelScheduledScroll();
+        if (layoutRaf) cancelAnimationFrame(layoutRaf);
+        transcriptObserver?.disconnect();
+      }
+    };
+  }
+
+  document.querySelectorAll('.agentos-wrap').forEach(wrap => initEmbed(wrap));
 })();

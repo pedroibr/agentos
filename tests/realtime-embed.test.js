@@ -13,7 +13,7 @@ const tick = async () => { for (let i=0;i<8;i++) await Promise.resolve(); };
 const waitUntil = async (predicate, label) => { for (let i=0;i<40;i++) { if (predicate()) return; await tick(); } throw new Error('Timed out waiting for ' + label); };
 const completionWatchdog = setTimeout(() => { console.error('FAIL integration: realtime embed suite did not reach its completion sentinel'); process.exitCode = 1; }, 10000);
 function setup(options={}) {
- const config = { rest:'https://test.invalid/wp-json/agentos/v1',post_id:2,agent_id:'agent01',nonce:'test-nonce',mode:options.mode||'voice',viewer_is_authenticated:options.authenticated!==false,show_transcript:true,logging:!!options.logging,show_token_usage:!!options.showTokenUsage };
+ const config = { rest:'https://test.invalid/wp-json/agentos/v1',post_id:2,agent_id:'agent01',nonce:'test-nonce',mode:options.mode||'voice',viewer_is_authenticated:options.authenticated!==false,show_transcript:true,logging:!!options.logging,show_token_usage:!!options.showTokenUsage,feedback_chat_enabled:!!options.feedbackChat,feedback_chat_mode:options.feedbackMode||'text' };
  const {window: domWindow,document}=parseHTML(`<html><body><div class="agentos-wrap" data-mode="${config.mode}" data-show-transcript="1"><div class="agentos-shell"></div><button class="agentos-sidebar-toggle"></button><button class="agentos-sidebar__dismiss"></button><button class="agentos-sidebar-backdrop"></button><button class="agentos-sidebar__new"></button><div class="agentos-session-list"></div><div class="agentos-voice-stage__workspace-title"></div><div class="agentos-transcript"><div class="agentos-transcript__title"></div><div class="agentos-transcript__status"></div><div class="agentos-transcript-log"></div><div class="agentos-transcript__hint-text">Save feedback</div></div><div class="agentos-session-meta__summary"></div><div class="agentos-feedback__content">Feedback</div><audio class="agentos-audio"></audio><div class="agentos-toolbar agentos-bar"><button class="agentos-start"><span class="agentos-btn__label">Start voice</span></button><button class="agentos-stop"></button><button class="agentos-save"></button><span class="agentos-status"></span></div><div class="agentos-text-ui"><textarea class="agentos-text-input"></textarea><button class="agentos-text-send"></button><button class="agentos-text-record"></button></div></div></body></html>`);
  const window = {HTMLElement: domWindow.HTMLElement};
  document.querySelector('.agentos-wrap').dataset.config=JSON.stringify(config);
@@ -21,6 +21,7 @@ function setup(options={}) {
  const listen=(element,type,fn)=>{let map=listeners.get(element);if(!map){map={};listeners.set(element,map)};(map[type]??=[]).push(fn)};
  const proto=window.HTMLElement.prototype;
  proto.addEventListener=function(type,fn){listen(this,type,fn)};
+ proto.showModal=function(){this.setAttribute('open','');};
  proto.getBoundingClientRect=function(){return {top:0,height:700,bottom:700,width:1000,left:0,right:1000}};
  for(const el of document.querySelectorAll('*')){el.scrollTop=0;Object.defineProperty(el,'scrollHeight',{configurable:true,get:()=>700});Object.defineProperty(el,'clientHeight',{configurable:true,get:()=>600});}
  const windowListeners={};
@@ -44,7 +45,7 @@ function setup(options={}) {
  const navigator={mediaDevices:media,language:'en-US',userAgent:'AgentOS synthetic smoke',sendBeacon:()=>true};
  const logs=[];const capturedConsole=Object.fromEntries(['debug','info','warn','error','log'].map(level=>[level,(...args)=>logs.push({level,args})]));
  const frames=new Map();
- const context={window,document,navigator,console:capturedConsole,Intl,URL,URLSearchParams,crypto:webcrypto,fetch,RTCPeerConnection:Peer,MediaRecorder:options.mediaRecorder?MockMediaRecorder:undefined,MutationObserver:options.scrollTest?class {observe(){} disconnect(){}}:undefined,setTimeout:timeout,clearTimeout:clearTimeoutMock,requestAnimationFrame:fn=>{const id=++timerId;if(options.scrollTest)frames.set(id,fn);return id},cancelAnimationFrame:id=>frames.delete(id),Blob,FormData,localStorage:{getItem(){return 'anon-test'},setItem(){}},performance:{now:()=>0}};
+ const context={window,document,navigator,AbortController,console:capturedConsole,Intl,URL,URLSearchParams,crypto:webcrypto,fetch,RTCPeerConnection:Peer,MediaRecorder:options.mediaRecorder?MockMediaRecorder:undefined,MutationObserver:options.scrollTest?class {observe(){} disconnect(){}}:undefined,setTimeout:timeout,clearTimeout:clearTimeoutMock,requestAnimationFrame:fn=>{const id=++timerId;if(options.scrollTest)frames.set(id,fn);return id},cancelAnimationFrame:id=>frames.delete(id),Blob,FormData,localStorage:{getItem(){return 'anon-test'},setItem(){}},performance:{now:()=>0}};
  window.setTimeout=timeout;window.clearTimeout=clearTimeoutMock;
  vm.runInNewContext(source,context,{filename:'agentos-embed.js'});
  const find=selector=>document.querySelector(selector);
@@ -271,6 +272,57 @@ function setup(options={}) {
  toolText.find('.agentos-text-input').value='How is my course?';const sendingToolText=toolText.trigger('.agentos-text-send');await tick();await tick();assert.ok(toolText.find('.agentos-tool-approve'));await toolText.trigger('.agentos-tool-approve');await sendingToolText;
  assert.deepEqual(toolText.messages(),['How is my course?','Your course is complete.']);const textCalls=toolText.calls.filter(c=>c.url.endsWith('/text-response'));const continuationPayload=JSON.parse(textCalls[1].args.body);assert.equal(continuationPayload.tool_continuation,'continue-1');assert.equal('tool_outputs' in continuationPayload,false);assert.equal(toolText.tracks.length,0);
  console.log('PASS integration: text tool approval resumes with server-owned continuation and no microphone');
+ const savedLesson = {id:91,created_at:'2026-10-27 12:00:00',analysis_status:'succeeded',analysis_feedback:'Practice questions',transcript:[{role:'user',text:'Original lesson'}]};
+ for (const feedbackMode of ['text','voice','both']) {
+  const view = setup({
+   feedbackChat:true, feedbackMode, history:[savedLesson],
+   token:(n,response)=>response({client_secret:'fake-secret',session_id:'text-session',session_ticket:'text-ticket',model:'gpt-realtime-2.1-mini',voice:'alloy'})
+  });
+  await tick();
+  await view.trigger(view.document.querySelectorAll('.agentos-session-item')[1]);
+  await view.trigger('.agentos-feedback-chat-open');
+  const dialog = view.find('.agentos-feedback-chat');
+  const button = selector => dialog.querySelector(selector);
+  assert.equal(dialog.querySelector('.agentos-wrap').dataset.mode,feedbackMode);
+  assert.equal(button('.agentos-save'),null);
+  if (feedbackMode !== 'voice') {
+   button('.agentos-text-input').value='Explain my feedback';
+   await view.trigger(button('.agentos-text-send'));
+   const first = JSON.parse(view.calls.find(c=>c.url.endsWith('/text-response')).args.body);
+   assert.equal(first.purpose,'feedback_chat');
+   assert.equal(first.feedback_lesson_id,91);
+   assert.deepEqual(first.transcript.map(e=>e.text),['Explain my feedback']);
+   assert.match(button('.agentos-transcript-log').textContent,/text reply/);
+  }
+  if (feedbackMode !== 'text') {
+   await view.trigger(button('.agentos-start'));
+   const voice = JSON.parse(view.calls.find(c=>c.url.endsWith('/realtime-token')).args.body);
+   assert.equal(voice.purpose,'feedback_chat');
+   assert.equal(voice.feedback_lesson_id,91);
+   const channel = view.peers[0].channel;
+   if (feedbackMode === 'both') {
+    assert.equal(voice.session_id,'text-session');
+    assert.equal(dialog.querySelector('.agentos-wrap').dataset.callActive,'1');
+    assert.ok(channel.sent.some(e=>e.type==='conversation.item.create'&&e.item.content[0].text==='Explain my feedback'));
+   }
+   channel.emit({type:'conversation.item.input_audio_transcription.completed',item_id:'feedback-speech',transcript:'Practice vowel sounds'});
+   if (feedbackMode === 'both') {
+    await view.trigger(button('.agentos-stop'));
+    assert.equal(dialog.querySelector('.agentos-wrap').dataset.callActive,'0');
+    button('.agentos-text-input').value='What did I ask to practice?';
+    await view.trigger(button('.agentos-text-send'));
+    const last = view.calls.filter(c=>c.url.endsWith('/text-response')).map(c=>JSON.parse(c.args.body)).at(-1);
+    assert.equal(last.session_id,'text-session');
+    assert.ok(last.transcript.some(e=>e.text==='Practice vowel sounds'));
+   }
+  }
+  await view.trigger(button('.agentos-feedback-chat__close'));
+  assert.equal(view.find('.agentos-feedback-chat'),null);
+  assert.match(view.find('.agentos-transcript-log').textContent,/Original lesson/);
+  assert.equal(view.calls.some(c=>c.url.endsWith('/transcript-db')&&c.args.method==='POST'),false);
+  if (feedbackMode !== 'text') assert.ok(view.tracks.every(t=>t.stopped));
+ }
+ console.log('PASS integration: feedback Text, Voice and Both isolate context, preserve voice turns and release microphones');
  console.log('PASS integration: realtime embed suite reached completion sentinel');
  clearTimeout(completionWatchdog);
 })().catch(error=>{clearTimeout(completionWatchdog);console.error(error);process.exitCode=1});

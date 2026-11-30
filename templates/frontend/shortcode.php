@@ -101,7 +101,7 @@
           </div>
           <div class="agentos-workspace__main">
             <div class="agentos-workspace__inner agentos-workspace__inner--main">
-              <?php if ($transcriptEnabled) : ?>
+              <?php if ($transcriptEnabled || !empty($agentData['feedback_chat_enabled'])) : ?>
                 <div class="agentos-transcript" role="region" aria-live="polite" aria-label="<?php esc_attr_e('Conversation transcript', 'agentos'); ?>">
                   <div class="agentos-transcript__header">
                     <span class="agentos-transcript__title"><?php esc_html_e('Conversation', 'agentos'); ?></span>
