@@ -26,7 +26,7 @@ function setup(options={}) {
  const windowListeners={};
  window.addEventListener=(type,fn)=>(windowListeners[type]??=[]).push(fn);
  window.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
- window.innerWidth=1300;window.innerHeight=900;
+ window.innerWidth=options.width||1300;window.innerHeight=900;
  window.location={href:options.url||'https://test.invalid/sample-page/'};
  window.AgentOSRealtime=realtime;
  window.AgentOSTools=tools;
@@ -43,16 +43,37 @@ function setup(options={}) {
  if(options.mediaRecorder){window.MediaRecorder=MockMediaRecorder;}
  const navigator={mediaDevices:media,language:'en-US',userAgent:'AgentOS synthetic smoke',sendBeacon:()=>true};
  const logs=[];const capturedConsole=Object.fromEntries(['debug','info','warn','error','log'].map(level=>[level,(...args)=>logs.push({level,args})]));
- const context={window,document,navigator,console:capturedConsole,Intl,URL,URLSearchParams,crypto:webcrypto,fetch,RTCPeerConnection:Peer,MediaRecorder:options.mediaRecorder?MockMediaRecorder:undefined,setTimeout:timeout,clearTimeout:clearTimeoutMock,requestAnimationFrame:()=>++timerId,cancelAnimationFrame(){},Blob,FormData,localStorage:{getItem(){return 'anon-test'},setItem(){}},performance:{now:()=>0}};
+ const frames=new Map();
+ const context={window,document,navigator,console:capturedConsole,Intl,URL,URLSearchParams,crypto:webcrypto,fetch,RTCPeerConnection:Peer,MediaRecorder:options.mediaRecorder?MockMediaRecorder:undefined,MutationObserver:options.scrollTest?class {observe(){} disconnect(){}}:undefined,setTimeout:timeout,clearTimeout:clearTimeoutMock,requestAnimationFrame:fn=>{const id=++timerId;if(options.scrollTest)frames.set(id,fn);return id},cancelAnimationFrame:id=>frames.delete(id),Blob,FormData,localStorage:{getItem(){return 'anon-test'},setItem(){}},performance:{now:()=>0}};
  window.setTimeout=timeout;window.clearTimeout=clearTimeoutMock;
  vm.runInNewContext(source,context,{filename:'agentos-embed.js'});
  const find=selector=>document.querySelector(selector);
- const trigger=async(selector,event='click')=>{const el=typeof selector==='string'?find(selector):selector;const hs=listeners.get(el)?.[event]||[];assert.ok(hs.length,`missing handler ${selector} ${event}`);for(const fn of hs)await fn({key:'Enter',shiftKey:false,preventDefault(){}});await tick()};
+ const trigger=async(selector,event='click',extra={})=>{const el=typeof selector==='string'?find(selector):selector;const hs=listeners.get(el)?.[event]||[];assert.ok(hs.length,`missing handler ${selector} ${event}`);for(const fn of hs)await fn({type:event,key:'Enter',shiftKey:false,preventDefault(){},...extra});await tick()};
  const fireTimerDelay=delay=>{const target=[...timers.entries()].find(([,timer])=>timer.delay===delay);assert.ok(target,`missing timer ${delay}`);timers.delete(target[0]);return target[1].fn()};
  const runTimerDelay=async delay=>{await fireTimerDelay(delay);await tick()};
- return {window,document,find,trigger,tracks,peers,calls,logs,makeStream,media,windowListeners,timers,fireTimerDelay,runTimerDelay,status:()=>find('.agentos-status').textContent,messages:()=>[...document.querySelectorAll('.msg')].map(el=>el.textContent)};
+ const flushFrames=()=>{let count=0;while(frames.size&&count++<200){const [id,fn]=frames.entries().next().value;frames.delete(id);fn()}assert.ok(count<200,'animation did not finish')};
+ return {window,document,find,trigger,tracks,peers,calls,logs,makeStream,media,windowListeners,timers,fireTimerDelay,runTimerDelay,flushFrames,status:()=>find('.agentos-status').textContent,messages:()=>[...document.querySelectorAll('.msg')].map(el=>el.textContent)};
 }
 (async()=>{
+ const mobile=setup({width:390,scrollTest:true});
+ const mobileLog=mobile.find('.agentos-transcript-log');let mobileHeight=700;
+ Object.defineProperty(mobileLog,'scrollHeight',{configurable:true,get:()=>mobileHeight});
+ const settleMobile=async()=>{for(let i=0;i<6;i++){mobile.flushFrames();const pending=[...mobile.timers.values()].find(t=>t.delay>0&&t.delay<=120);if(!pending)break;await mobile.runTimerDelay(pending.delay)}mobile.flushFrames()};
+ await mobile.trigger('.agentos-start');await settleMobile();
+ const mobileChannel=mobile.peers[0].channel;
+ mobileHeight=900;mobileChannel.emit({type:'response.output_audio_transcript.delta',response_id:'mobile-a',item_id:'mobile-ai',delta:'Tutor text'});await settleMobile();
+ assert.ok(Math.abs(mobileLog.scrollTop-300)<=2,'new tutor text follows the bottom');
+ await mobile.trigger(mobileLog,'touchstart');mobileLog.scrollTop=70;await mobile.trigger(mobileLog,'scroll');
+ mobileHeight=1100;mobileChannel.emit({type:'conversation.item.input_audio_transcription.delta',item_id:'mobile-user',delta:'User text'});await settleMobile();
+ assert.equal(mobileLog.scrollTop,70,'scrolling up pauses following new text');
+ mobileLog.scrollTop=500;await mobile.trigger(mobileLog,'scroll');
+ mobileHeight=1300;mobileChannel.emit({type:'conversation.item.input_audio_transcription.delta',item_id:'mobile-user',delta:' continues'});await settleMobile();
+ assert.ok(Math.abs(mobileLog.scrollTop-700)<=2,'returning to the bottom resumes following user text');
+ mobileHeight=1500;mobileChannel.emit({type:'response.output_audio_transcript.delta',response_id:'mobile-a',item_id:'mobile-ai',delta:' more'});
+ await mobile.trigger(mobileLog,'touchstart');await settleMobile();
+ mobileHeight=1600;mobileChannel.emit({type:'response.output_audio_transcript.delta',response_id:'mobile-a',item_id:'mobile-ai',delta:' words'});await settleMobile();
+ assert.ok(Math.abs(mobileLog.scrollTop-1000)<=2,'a touch without scrolling does not disable following');
+ console.log('PASS integration: mobile follows, pauses on manual scroll and resumes at the bottom');
  for (const authenticated of [false,true]) {
   const view=setup({authenticated,url:'https://test.invalid/sample-page/?email=visitor%2Bdemo%40example.com'});
   await view.trigger('.agentos-start');
@@ -144,11 +165,33 @@ function setup(options={}) {
  const storyMessages=story.messages();assert.equal(storyMessages.length,4);assert.equal(storyMessages[0],'Tell me a story.');assert.ok(storyMessages[1].includes(storyText));assert.ok(storyMessages[1].includes('Interrupted'));assert.equal(storyMessages[1].includes('late generated'),false);assert.equal(storyMessages[2],'Stop.');assert.equal(storyMessages[3],'Okay, I will stop.');
  await story.trigger('.agentos-stop');await story.trigger('.agentos-start');
  const restored=story.peers[1].channel.sent.filter(event=>event.type==='conversation.item.create').map(event=>event.item.content[0].text);
- assert.equal(restored.includes(storyText),false,'interrupted snapshot is not reinjected as heard speech');assert.equal(restored.includes('Stop.'),true);
+ assert.equal(restored.includes(storyText),false,'interrupted snapshot is not reinjected as confirmed assistant speech');
+ assert.ok(restored.some(text=>text.includes(storyText)&&text.includes('may not have heard all')),'interrupted excerpt is restored with uncertainty');assert.equal(restored.includes('Stop.'),true);
  await story.trigger('.agentos-save');
  const storySave=story.calls.find(call=>call.url.endsWith('/transcript-db')&&call.args.method==='POST');const archivedStory=JSON.parse(storySave.args.body).transcript;
  assert.deepEqual(archivedStory.map(entry=>entry.text),['Tell me a story.',storyText,'Stop.','Okay, I will stop.']);assert.equal(archivedStory[1].interrupted,true);assert.equal(archivedStory[1].resumeEligible,false);
  const reopened=setup({history:[{id:91,created_at:'2026-10-27 12:00:00',transcript:archivedStory}]});await tick();await reopened.trigger(reopened.document.querySelectorAll('.agentos-session-item')[1]);assert.ok(reopened.messages()[1].includes(storyText));assert.ok(reopened.messages()[1].includes('Interrupted'));assert.equal(reopened.messages()[2],'Stop.');console.log('PASS integration: interrupted story stays ordered, archived, reopened and excluded from resume');
+
+ const lessonPrompt='Title: The library\nStory: The robot found a book.\nQuestion: What did it find?';
+ const lesson=setup({token:(n,response)=>response({client_secret:'fake-secret',session_id:'lesson-session',session_ticket:'lesson-ticket',model:'gpt-realtime-2.1-mini',user_prompt:n===1?lessonPrompt:'changed configuration'})});
+ await lesson.trigger('.agentos-start');const lc=lesson.peers[0].channel;
+ assert.equal(lc.sent.filter(e=>e.type==='conversation.item.create')[0].item.content[0].text,'User Prompt:\n'+lessonPrompt,'initial lesson enters the first session');
+ lc.emit({type:'conversation.item.input_audio_transcription.completed',item_id:'ready',transcript:'Yes, I am ready.'});
+ lc.emit({type:'response.output_audio_transcript.delta',response_id:'reading',item_id:'reading-item',delta:'The robot found'});
+ await lesson.trigger('.agentos-stop');await lesson.trigger('.agentos-start');
+ const lessonEvents=lesson.peers[1].channel.sent.filter(e=>e.type==='conversation.item.create');
+ assert.equal(lessonEvents[0].item.content[0].text,'User Prompt:\n'+lessonPrompt,'resume restores the original prompt even if the configuration changes');
+ assert.equal(lessonEvents[1].item.content[0].text,'Yes, I am ready.');
+ assert.match(lessonEvents[2].item.content[0].text,/may not have heard all/);assert.match(lessonEvents[2].item.content[0].text,/The robot found/);
+ assert.equal(lessonEvents[2].item.role,'user','uncertain excerpt is context, not confirmed assistant output');
+ assert.equal(lesson.peers[1].channel.sent.filter(e=>e.type==='response.create').length,0,'resuming a conversation does not trigger an unsolicited opening');
+ console.log('PASS integration: resume restores the original lesson, conversation and marked interrupted reading');
+
+ const noMessages=setup({token:(n,response)=>response({client_secret:'fake-secret',session_id:'empty-lesson',session_ticket:'ticket',model:'gpt-realtime-2.1-mini',user_prompt:lessonPrompt})});
+ await noMessages.trigger('.agentos-start');await noMessages.trigger('.agentos-stop');await noMessages.trigger('.agentos-start');
+ assert.equal(noMessages.peers[1].channel.sent.filter(e=>e.type==='response.create').length,0,'resume with an empty transcript does not start a new opening');
+ assert.ok(noMessages.peers[1].channel.sent.some(e=>e.item?.content?.[0]?.text==='User Prompt:\n'+lessonPrompt));
+ console.log('PASS integration: prompt survives a pause even before captions arrive');
 
 
 

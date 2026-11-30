@@ -445,7 +445,8 @@ class RestController
         if ($turnDetectionType === 'semantic_vad') {
             $turnDetection['eagerness'] = $turnEagerness;
         } else {
-            $turnDetection['threshold'] = 0.6;
+            // Require a stronger signal before treating background noise as speech.
+            $turnDetection['threshold'] = 0.7;
             $turnDetection['prefix_padding_ms'] = 300;
             $turnDetection['silence_duration_ms'] = 700;
         }
@@ -473,7 +474,7 @@ class RestController
             ],
         ];
         // Bound the maximum single-response overrun even when the plan is unlimited.
-        $sessionPayload['max_output_tokens'] = 2048;
+        $sessionPayload['max_output_tokens'] = 4096;
 
         $realtimeBudget = $this->realtimeTokenBudget($limitResult, $agent);
         if ($realtimeBudget !== null) {
@@ -483,7 +484,7 @@ class RestController
                 }
                 return new WP_Error('subscription_limit', __('The remaining voice token budget is too small to start a response.', 'agentos'), ['status' => 402]);
             }
-            $sessionPayload['max_output_tokens'] = min(2048, $realtimeBudget);
+            $sessionPayload['max_output_tokens'] = min(4096, $realtimeBudget);
         }
 
         $toolGrant = $this->mcp()->issue($agent, $agentId, $postId, $sessionId);

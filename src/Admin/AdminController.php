@@ -456,19 +456,8 @@ class AdminController
         }
 
         foreach ($merged as $key => &$row) {
-            $meta = $row['meta'];
-            if (!empty($meta['wp_user_id'])) {
-                $wpUser = get_user_by('id', (int) $meta['wp_user_id']);
-                if ($wpUser instanceof \WP_User) {
-                    if (empty($meta['name'])) {
-                        $meta['name'] = $wpUser->display_name ?: $wpUser->user_login;
-                    }
-                    if (empty($meta['email'])) {
-                        $meta['email'] = sanitize_email($wpUser->user_email);
-                    }
-                    $row['meta'] = $meta;
-                }
-            }
+            $meta = $this->resolveUserMeta($key, $row['meta']);
+            $row['meta'] = $meta;
 
             if (empty($row['user_email']) && !empty($meta['email'])) {
                 $row['user_email'] = $meta['email'];
@@ -527,6 +516,26 @@ class AdminController
         $meta['notes'] = sanitize_textarea_field($meta['notes']);
         $meta['wp_user_id'] = (int) $meta['wp_user_id'];
 
+        return $meta;
+    }
+
+    private function resolveUserMeta(string $userKey, array $meta): array
+    {
+        $meta = $this->normalizeUserMeta($meta);
+        $wpUserId = $meta['wp_user_id'];
+        if (!$wpUserId && preg_match('/^user_([1-9][0-9]*)$/D', $userKey, $matches)) {
+            $wpUserId = (int) $matches[1];
+        }
+        $wpUser = $wpUserId ? get_user_by('id', $wpUserId) : null;
+        if ($wpUser instanceof \WP_User) {
+            $meta['wp_user_id'] = (int) $wpUser->ID;
+            if ($meta['name'] === '') {
+                $meta['name'] = $wpUser->display_name ?: $wpUser->user_login;
+            }
+            if ($meta['email'] === '') {
+                $meta['email'] = sanitize_email($wpUser->user_email);
+            }
+        }
         return $meta;
     }
 
@@ -620,8 +629,22 @@ class AdminController
 
         $this->userSubscriptions->clearExpired();
 
-        $usageUsers = $this->usage->listUsers($limit, ['search' => $search]);
         $manualUsers = $this->userSubscriptions->getUserMeta();
+        $matchingKeys = [];
+        if ($search !== '') {
+            foreach (get_users(['search' => '*' . $search . '*', 'search_columns' => ['user_login', 'user_nicename', 'user_email', 'display_name'], 'fields' => 'ID']) as $wpUserId) {
+                $matchingKeys[] = 'user_' . (int) $wpUserId;
+            }
+            foreach ($manualUsers as $key => $userMeta) {
+                foreach (['name', 'label', 'email', 'notes'] as $field) {
+                    if (!empty($userMeta[$field]) && stripos((string) $userMeta[$field], $search) !== false) {
+                        $matchingKeys[] = (string) $key;
+                        break;
+                    }
+                }
+            }
+        }
+        $usageUsers = $this->usage->listUsers($limit, ['search' => $search, 'matching_user_keys' => array_unique($matchingKeys)]);
         $assignments = $this->userSubscriptions->all();
         $plans = $this->subscriptions->all();
 
@@ -652,11 +675,11 @@ class AdminController
 
         if ($isEdit) {
             $userKey = isset($_GET['user']) ? sanitize_text_field($_GET['user']) : '';
-            if (!$userKey || !isset($metaAll[$userKey])) {
+            $meta = $this->resolveUserMeta($userKey, $metaAll[$userKey] ?? []);
+            if (!$userKey || (!isset($metaAll[$userKey]) && empty($meta['wp_user_id']))) {
                 printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('User not found.', 'agentos'));
                 return;
             }
-            $meta = $this->normalizeUserMeta($metaAll[$userKey]);
             $subscriptions = $assignments[$userKey] ?? [];
             if (!empty($meta['wp_user_id'])) {
                 $wpUser = get_user_by('id', (int) $meta['wp_user_id']);
@@ -676,13 +699,14 @@ class AdminController
     private function renderUserDetail(): void
     {
         $userKey = isset($_GET['user']) ? sanitize_text_field($_GET['user']) : '';
+        $message = isset($_GET['message']) ? sanitize_key($_GET['message']) : '';
         if (!$userKey) {
             printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('User key missing.', 'agentos'));
             return;
         }
 
         $metaAll = $this->userSubscriptions->getUserMeta();
-        $meta = $this->normalizeUserMeta($metaAll[$userKey] ?? []);
+        $meta = $this->resolveUserMeta($userKey, $metaAll[$userKey] ?? []);
 
         $assignments = $this->userSubscriptions->get($userKey, true);
         $plans = $this->subscriptions->all();

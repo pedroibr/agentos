@@ -1,5 +1,18 @@
 # Updates
 
+## 10.5.5 - 2026-11-30
+
+- Fix mobile saved-session feedback layout so the title and scrollable content fit above the controls, and balance the transcript and feedback panels.
+- Remove excess mobile page height below the tutor and contain scrolling within the transcript and feedback panels. Desktop layout is unchanged.
+
+## 10.5.4 - 2026-11-29
+
+- Restore the original user prompt and chronological conversation on voice resume; interrupted or partial excerpts are clearly marked as uncertain rather than treated as fully heard speech.
+- Increase the maximum Realtime voice output per response from 2,048 to 4,096 tokens, retaining lower remaining budget limits. Raise the server VAD threshold from 0.6 to 0.7 when that mode is selected and log recognized early-stop reasons without conversation content.
+- Improve mobile transcript following while preserving manual scrolling and re-enabling following at the bottom; desktop styling remains unchanged.
+- Resolve WordPress user identity from canonical user keys in the AgentOS user list, search, details and edit form without overwriting custom profile fields or moving sessions.
+- Add regression coverage for interrupted voice resume, mobile scroll behavior and user identification. Acoustic interruption sensitivity and mobile voice scrolling still require real-device validation.
+
 ## 10.5.3 - 2026-11-03
 
 - Store a valid guest email from the page's `email` URL parameter when a transcript is saved; authenticated users retain their WordPress account email. The guest email is an unverified contact field and does not create an account or grant access.

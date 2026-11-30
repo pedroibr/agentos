@@ -49,6 +49,6 @@ On the intended browser and audio devices, check:
 9. In hybrid mode, try sending before connecting and after disconnecting. The text must remain available when delivery is rejected.
 10. Repeat key flows on mobile and with Portuguese and English speech. Refresh after deployment to load the changed assets.
 11. Ask for a story and interrupt with "Stop". The received story text must stay between the original request and the interruption, labelled Interrupted; the next acknowledgement must remain a separate normal message.
-12. Repeat the interruption, save, and reopen the session. Confirm both interrupted snapshots remain in chronological history, and that resuming does not replay their unconfirmed generated text as completed speech.
+12. Repeat the interruption, save, and reopen the session. Confirm interrupted snapshots remain in chronological history; on voice resume, confirm the initial prompt returns and partial excerpts are explicitly marked as uncertain rather than presented as completed speech.
 
 Synthetic events and credential/session-creation checks do not establish acoustic echo performance; record the browser, audio device, output volume, and exact turn that failed when collecting user feedback.

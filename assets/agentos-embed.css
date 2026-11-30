@@ -802,7 +802,8 @@
 @media (max-width: 720px) {
   .agentos-wrap {
     --agentos-shell-height: 100svh;
-    min-height: 100svh;
+    height: auto;
+    min-height: 0;
   }
 
   .agentos-shell {
@@ -902,9 +903,14 @@
   .agentos-transcript-log {
     min-height: 0;
     padding: 14px 14px 8px;
+    overscroll-behavior-y: contain;
+    /* JavaScript already animates streaming scroll; avoid competing animations. */
+    scroll-behavior: auto;
   }
 
   .agentos-feedback {
+    display: flex;
+    flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
     padding-bottom: 0;
@@ -912,8 +918,10 @@
   }
 
   .agentos-feedback__content {
-    height: 100%;
+    flex: 1 1 0;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
     padding: 12px 14px;
   }
 
@@ -972,6 +980,16 @@
   .agentos-wrap[data-mode="voice"] .agentos-workspace__inner--main,
   .agentos-wrap[data-mode="voice"] .agentos-transcript {
     height: 100%;
+  }
+
+  /* In saved sessions, transcript and feedback share the available space. */
+  .agentos-wrap[data-feedback-mode="panel"] .agentos-transcript,
+  .agentos-wrap[data-feedback-mode="panel"] .agentos-feedback {
+    flex: 1 1 0;
+  }
+
+  .agentos-wrap[data-mode="voice"][data-feedback-mode="panel"] .agentos-transcript {
+    height: auto;
   }
 
   .agentos-wrap[data-mode="voice"] .agentos-status {

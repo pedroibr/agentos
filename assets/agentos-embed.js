@@ -172,6 +172,7 @@
     const realtimeKeysByTranscriptEntry = new WeakMap();
     const transcriptBubbles = new WeakMap();
     const transcript = []; // [{role,text}]
+    let initialVoicePrompt = null;
     const historyState = {
       loading: false
     };
@@ -1069,15 +1070,22 @@
         .map((entry) => ({ role: entry.role, text: entry.text }));
     }
 
-    function restoreRealtimeConversation(userPrompt) {
+    function restoreRealtimeConversation(userPrompt, isResumeAttempt) {
       if (!dc || dc.readyState !== 'open') return;
-      const contextEntries = buildResumeContext();
-      contextEntries.forEach((entry) => {
-        if (!entry || !entry.role || !entry.text) return;
+      if (initialVoicePrompt === null) initialVoicePrompt = String(userPrompt || '');
+      if (initialVoicePrompt) sendRealtimeHistoryMessage('user', 'User Prompt:\n' + initialVoicePrompt);
+      transcript.forEach((entry) => {
+        if (!entry || !['user', 'assistant'].includes(entry.role) || !entry.text) return;
+        if (entry.interrupted === true || entry.partial === true || entry.resumeEligible === false) {
+          const description = entry.role === 'assistant'
+            ? 'Interrupted assistant output; the learner may not have heard all of this excerpt'
+            : 'Incomplete user speech; the transcription may be partial';
+          sendRealtimeHistoryMessage('user', '[Conversation context: ' + description + '. Do not assume it was fully heard or completed.]\n' + entry.text);
+          return;
+        }
         sendRealtimeHistoryMessage(entry.role, entry.text);
       });
-      if (!transcript.length && userPrompt) {
-        sendRealtimeHistoryMessage('user', 'User Prompt:\n' + userPrompt);
+      if (!isResumeAttempt && !transcript.length && initialVoicePrompt) {
         createRealtimeResponse(dc, sessionGeneration);
       }
     }
@@ -1090,6 +1098,7 @@
       realtimeTokenCounts.clear();
       cleanupInputRecorder(true);
       transcript.length = 0;
+      initialVoicePrompt = null;
       SESSION_ID = null;
       sessionTicket = '';
       lastRealtimeResponseId = '';
@@ -1523,7 +1532,9 @@
           if (!playbackActive && sessionActive) setStatus('Listening…');
           if (result.status === 'cancelled' && transcriptLedger) transcriptLedger.discardResponse(result.responseId);
           if (result.status === 'cancelled' || result.status === 'failed' || result.status === 'incomplete') {
-            logInfo('Realtime response ended early', { status: result.status, responseId: result.responseId });
+            const details = ev.response && ev.response.status_details || {};
+            const reason = ['turn_detected', 'client_cancelled', 'max_output_tokens', 'content_filter'].includes(details.reason) ? details.reason : '';
+            logInfo('Realtime response ended early', { status: result.status, reason, responseId: result.responseId });
             if (result.status === 'failed' || result.status === 'incomplete') {
               setStatus('Voice response error. Please try again.');
             }
@@ -1564,7 +1575,7 @@
       setStartButtonLabel('Resume voice');
       setStatus(hadUnconfirmedResponse
         ? 'Connection ended before final provider usage arrived. The usage total is marked incomplete; save this session before starting another.'
-        : (hadOpenSpeech ? 'Connection ended while you were speaking. The incomplete utterance is retained and excluded from resume context.' : 'Connection ended. You can resume this session.'));
+        : (hadOpenSpeech ? 'Connection ended while you were speaking. The incomplete utterance is retained as partial context.' : 'Connection ended. You can resume this session.'));
       activateCurrentSessionView();
     }
 
@@ -1933,7 +1944,7 @@
 
         setStatus('Connected');
 
-        restoreRealtimeConversation(user_prompt);
+        restoreRealtimeConversation(user_prompt, isResumeAttempt);
 
         els.stop.disabled = false; if (els.save) els.save.disabled = true;
         setStartButtonLabel(startButtonDefaultLabel || 'Start voice');
@@ -1990,7 +2001,7 @@
       els.start.disabled = false;
       setStartButtonLabel('Resume voice');
       if (els.save) els.save.disabled = transcript.length === 0;
-      setStatus(pendingPartials || unplayedResponses || hadOpenSpeech ? 'Paused. Interrupted and incomplete text is retained and excluded from resume context.' : 'Paused');
+      setStatus(pendingPartials || unplayedResponses || hadOpenSpeech ? 'Paused. Interrupted and incomplete text is retained as partial context.' : 'Paused');
       setSessionState('idle');
       activateCurrentSessionView();
       await sendUsageUpdate('paused', finalized ? 'stopped' : 'stopped_with_unconfirmed_usage');
@@ -2055,7 +2066,7 @@
         if (!isCurrentSession(savingGeneration)) return;
         resetCurrentSession({ status: 'Ready', activateView: false });
         await loadHistory(String(data.id));
-        if (pendingPartials || unplayedResponses || hadOpenSpeech) setStatus('Transcript saved with interrupted text retained; it is excluded from resume context.');
+        if (pendingPartials || unplayedResponses || hadOpenSpeech) setStatus('Transcript saved with interrupted text retained.');
       } catch (e) {
         if (savingGeneration !== null && !isCurrentSession(savingGeneration)) return;
         logError('Save failed', e);
@@ -2180,9 +2191,12 @@
     loadHistory();
 
     if (canRenderTranscript && typeof MutationObserver !== 'undefined') {
-      const cancelScrollFromUserIntent = () => {
+      const cancelScrollFromUserIntent = (event) => {
         if (!scrollAnimationActive && !scrollRaf && !scrollFlushTimer) return;
-        cancelScheduledScroll({ updatePinned: true });
+        const isTouch = event.type === 'touchstart' || event.pointerType === 'touch';
+        // A touch alone is not a scroll. Preserve the follow state until the
+        // resulting scroll event shows whether the reader moved away.
+        cancelScheduledScroll({ updatePinned: !isTouch });
       };
       els.log.addEventListener('pointerdown', cancelScrollFromUserIntent, { passive: true });
       els.log.addEventListener('wheel', cancelScrollFromUserIntent, { passive: true });

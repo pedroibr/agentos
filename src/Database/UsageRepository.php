@@ -903,9 +903,15 @@ class UsageRepository
 
         if (!empty($filters['search'])) {
             $search = '%' . $wpdb->esc_like($filters['search']) . '%';
-            $where .= ' AND (user_key LIKE %s OR subscription_slug LIKE %s)';
+            $matchingKeys = array_values(array_filter((array) ($filters['matching_user_keys'] ?? []), 'is_string'));
+            $where .= ' AND (user_key LIKE %s OR subscription_slug LIKE %s';
             $params[] = $search;
             $params[] = $search;
+            if ($matchingKeys) {
+                $where .= ' OR user_key IN (' . implode(',', array_fill(0, count($matchingKeys), '%s')) . ')';
+                $params = array_merge($params, $matchingKeys);
+            }
+            $where .= ')';
         }
 
         $sql = "SELECT
