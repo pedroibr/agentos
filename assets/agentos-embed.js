@@ -187,6 +187,9 @@
     let savedSessions = [];
     let selectedSessionId = null;
     let feedbackConversation = null;
+    const feedbackConversations = new Map();
+    let feedbackPauseCount = 0;
+    let voiceStopInProgress = false;
     let sessionStats = createSessionStats();
     const compactLayoutQuery = window.matchMedia ? window.matchMedia('(max-width: 1100px)') : null;
     let sidebarOpen = compactLayoutQuery ? !compactLayoutQuery.matches : true;
@@ -637,10 +640,11 @@
 
     function closeFeedbackConversation({ restoreFocus = false } = {}) {
       if (!feedbackConversation) return;
-      const { dialog, dispose, opener } = feedbackConversation;
+      const { dialog, controls, opener } = feedbackConversation;
       feedbackConversation = null;
+      dialog.close();
       dialog.remove();
-      void dispose().catch(() => logWarn('Unable to finalize feedback usage'));
+      void controls.pause().catch(() => logWarn('Unable to pause feedback voice'));
       if (restoreFocus && opener.isConnected) opener.focus();
     }
 
@@ -655,6 +659,15 @@
         return;
       }
       closeFeedbackConversation();
+      const lessonKey = String(item.id);
+      const existing = feedbackConversations.get(lessonKey);
+      if (existing) {
+        feedbackConversation = { ...existing, opener };
+        document.body.appendChild(existing.dialog);
+        existing.dialog.showModal();
+        existing.close.focus();
+        return;
+      }
       const instance = feedbackTemplate.cloneNode(true);
       const feedbackMode = ['text', 'voice', 'both'].includes(cfg.feedback_chat_mode) ? cfg.feedback_chat_mode : 'text';
       instance.dataset.mode = feedbackMode;
@@ -676,7 +689,15 @@
       const close = document.createElement('button');
       close.type = 'button';
       close.className = 'agentos-btn agentos-feedback-chat__close';
-      close.textContent = 'Back to lesson';
+      close.setAttribute('aria-label', 'Back to lesson');
+      const closeLabel = document.createElement('span');
+      closeLabel.className = 'agentos-feedback-chat__close-label';
+      closeLabel.textContent = 'Back to lesson';
+      const closeIcon = document.createElement('span');
+      closeIcon.className = 'agentos-feedback-chat__close-icon';
+      closeIcon.setAttribute('aria-hidden', 'true');
+      closeIcon.textContent = '×';
+      close.append(closeLabel, closeIcon);
       close.addEventListener('click', () => closeFeedbackConversation({ restoreFocus: true }));
       dialog.addEventListener('cancel', event => {
         event.preventDefault();
@@ -684,10 +705,12 @@
       });
       dialog.append(instance);
       document.body.appendChild(dialog);
-      const dispose = initEmbed(instance, item.id, { ...cfg, show_transcript: true });
+      const controls = initEmbed(instance, item.id, { ...cfg, show_transcript: true });
       const header = instance.querySelector('.agentos-workspace__inner--header') || instance;
       header.appendChild(close);
-      feedbackConversation = { dialog, dispose, opener };
+      const conversation = { dialog, controls, close };
+      feedbackConversations.set(lessonKey, conversation);
+      feedbackConversation = { ...conversation, opener };
       dialog.showModal();
       close.focus();
     }
@@ -1964,12 +1987,13 @@
 
     // main connect
     els.start.addEventListener('click', async () => {
+      const beforePause = feedbackPauseCount;
       if (textRequestInFlight || inputRecorderAcquiring || inputRecorderPending || inputRecording) { setStatus('Finish the current text or recording before starting voice.'); return; }
       if (callSummaryJobs.size) {
         const beforeSummary = sessionGeneration;
         setStatus('Finishing call summary…');
         await Promise.allSettled(Array.from(callSummaryJobs.values()));
-        if (!isCurrentSession(beforeSummary)) return;
+        if (!isCurrentSession(beforeSummary) || feedbackPauseCount !== beforePause) return;
       }
       const isResumeAttempt = !!SESSION_ID;
       const generation = sessionLifecycle ? sessionLifecycle.begin() : sessionGeneration + 1;
@@ -1979,6 +2003,7 @@
         if (voiceUsageMissing) throw new Error(feedbackLessonId ? 'Voice usage could not be confirmed. Close and reopen this conversation to continue.' : 'A prior voice response has no confirmed provider usage. Save the transcript and start a new session to continue.');
         if (SESSION_ID && sessionTicket && realtimeUsageQueue.length) {
           const reported = await drainRealtimeUsage({ heartbeat: true });
+          if (!isCurrentSession(generation) || feedbackPauseCount !== beforePause) return;
           if (!reported || realtimeUsageQueue.length) throw new Error('Pending voice usage could not be confirmed. Retry when the network is available.');
         }
         logInfo('Start clicked', { agentId, postId, mode });
@@ -2159,37 +2184,46 @@
       callSummaryJobs.set(callId, job);
     }
 
-    els.stop.addEventListener('click', async () => {
+    async function stopVoice() {
       if (els.stop.disabled) return;
       els.stop.disabled = true;
-      sessionActive = false;
-      clearRealtimeUsageTimer();
-      const finalized = await finalizePendingRealtimeResponse();
-      if (!finalized) {
-        voiceUsageMissing = true;
-        setStatus('The interrupted response did not return final usage. Its cost remains unconfirmed; voice is paused.');
+      voiceStopInProgress = true;
+      try {
+        const generation = sessionGeneration;
+        sessionActive = false;
+        clearRealtimeUsageTimer();
+        const finalized = await finalizePendingRealtimeResponse();
+        if (!isCurrentSession(generation)) return;
+        if (!finalized) {
+          voiceUsageMissing = true;
+          setStatus('The interrupted response did not return final usage. Its cost remains unconfirmed; voice is paused.');
+        }
+        const reported = await drainRealtimeUsage({ heartbeat: true });
+        if (!isCurrentSession(generation)) return;
+        if (!reported) setStatus('Voice paused. Usage could not be fully reported.');
+        const hadOpenSpeech = inputSpeechActive;
+        const pendingPartials = transcriptLedger ? transcriptLedger.markPendingInterrupted() : 0;
+        const unplayedResponses = transcriptLedger ? transcriptLedger.discardUnplayedResponses() : 0;
+        const finishedCallId = finishCurrentCall();
+        teardownRealtimeSession();
+        els.stop.disabled = true;
+        els.start.disabled = false;
+        setStartButtonLabel(mode === 'both' ? 'Start voice call' : 'Resume voice');
+        if (els.save) els.save.disabled = transcript.length === 0;
+        setStatus(pendingPartials || unplayedResponses || hadOpenSpeech ? 'Call ended. Interrupted and incomplete text is retained as partial context.' : (mode === 'both' ? 'Call ended' : 'Paused'));
+        setSessionState('idle');
+        activateCurrentSessionView();
+        if (mode === 'both') renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
+        if (mode === 'both' && finalized && reported && realtimeUsageQueue.length === 0) {
+          queueCallSummary(finishedCallId);
+          if (finishedCallId) renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
+        }
+        await sendUsageUpdate('paused', finalized ? 'stopped' : 'stopped_with_unconfirmed_usage');
+      } finally {
+        voiceStopInProgress = false;
       }
-      const reported = await drainRealtimeUsage({ heartbeat: true });
-      if (!reported) setStatus('Voice paused. Usage could not be fully reported.');
-      const hadOpenSpeech = inputSpeechActive;
-      const pendingPartials = transcriptLedger ? transcriptLedger.markPendingInterrupted() : 0;
-      const unplayedResponses = transcriptLedger ? transcriptLedger.discardUnplayedResponses() : 0;
-      const finishedCallId = finishCurrentCall();
-      teardownRealtimeSession();
-      els.stop.disabled = true;
-      els.start.disabled = false;
-      setStartButtonLabel(mode === 'both' ? 'Start voice call' : 'Resume voice');
-      if (els.save) els.save.disabled = transcript.length === 0;
-      setStatus(pendingPartials || unplayedResponses || hadOpenSpeech ? 'Call ended. Interrupted and incomplete text is retained as partial context.' : (mode === 'both' ? 'Call ended' : 'Paused'));
-      setSessionState('idle');
-      activateCurrentSessionView();
-      if (mode === 'both') renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
-      if (mode === 'both' && finalized && reported && realtimeUsageQueue.length === 0) {
-        queueCallSummary(finishedCallId);
-        if (finishedCallId) renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
-      }
-      await sendUsageUpdate('paused', finalized ? 'stopped' : 'stopped_with_unconfirmed_usage');
-    });
+    }
+    els.stop.addEventListener('click', stopVoice);
 
     els.save?.addEventListener('click', async () => {
       let savingGeneration = null;
@@ -2442,7 +2476,7 @@
 
     if (!feedbackLessonId) {
       window.addEventListener('beforeunload', () => {
-        if (feedbackConversation) feedbackConversation.dispose(true);
+        for (const { controls } of feedbackConversations.values()) controls.unload();
         if (sessionActive && SESSION_ID && sessionStats.startTime) flushOnUnload();
       });
     }
@@ -2453,26 +2487,29 @@
     activateCurrentSessionView();
     queueLayoutSync();
 
-    return async function dispose(unloading = false) {
-      cleanupInputRecorder(true);
-      sessionActive = false;
-      clearRealtimeUsageTimer();
-      if (unloading) { flushOnUnload(); return; }
-      // Stop capture immediately. Keep the data channel open briefly to receive final usage.
-      quiesceRealtimeMedia();
-      micStream?.getTracks().forEach(track => track.stop());
-      // Invalidate pending permission, token, and text requests when no call is connected.
-      if (!dc || dc.readyState !== 'open') teardownRealtimeSession();
-      const finalized = await finalizePendingRealtimeResponse();
-      try {
-        const reported = await drainRealtimeUsage();
-        await sendUsageUpdate('final', finalized && reported ? 'feedback_closed' : 'stopped_with_unconfirmed_usage');
-      } finally {
-        teardownRealtimeSession();
-        cancelScheduledScroll();
-        if (layoutRaf) cancelAnimationFrame(layoutRaf);
-        transcriptObserver?.disconnect();
-      }
+    return {
+      unload: flushOnUnload,
+      async pause() {
+        feedbackPauseCount += 1;
+        // Stop capture immediately. The normal hang-up can finish reporting usage in the background.
+        micStream?.getTracks().forEach(track => track.stop());
+        if (voiceStopInProgress) return;
+        if (!els.stop.disabled) {
+          await stopVoice();
+          return;
+        }
+        if (inputRecording?.active) {
+          setStatus('Transcribing…');
+          cleanupInputRecorder();
+        } else if (inputRecorderAcquiring || (mode !== 'text' && els.start.disabled)) {
+          // Invalidate an outstanding microphone permission or connection attempt.
+          teardownRealtimeSession();
+          inputRecorderAcquiring = false;
+          els.start.disabled = false;
+          updateTextRecordButton();
+          setStatus('Ready');
+        }
+      },
     };
   }
 

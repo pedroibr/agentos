@@ -16,7 +16,7 @@ Uma aula salva continua sendo um registro imutável. Ao abri-la, a pessoa consul
 1. Ao selecionar uma aula salva, remover os controles da sessão original (Start voice, Stop e Save). Com a função desativada, exibir somente transcrição e feedback.
 2. Quando habilitada, oferecer uma ação clara para conversar sobre o feedback. Abrir uma área de conversa separada que mantenha o acesso à transcrição e ao feedback; no celular, permitir voltar facilmente entre as áreas sem esconder conteúdo atrás da barra inferior.
 3. Usar os controles do modo configurado: texto com ditado; voz com iniciar/encerrar; ambos com texto, ditado e ligação. Durante a ligação, esconder o campo de texto; ao encerrar, restaurá-lo e preservar o contexto da conversa temporária.
-4. Não mostrar Salvar nessa conversa. Fechá-la, trocar de aula, iniciar uma nova aula ou sair da página encerra a interação e descarta suas mensagens. Informar de forma discreta que a conversa não será salva.
+4. Não mostrar Salvar nessa conversa. Voltar para a aula encerra a ligação e mantém as mensagens e o rascunho em memória. Cada aula tem sua própria conversa na página. Recarregar ou sair da página descarta essas conversas. Informar de forma discreta que a conversa não será salva.
 5. Current session e New chat continuam conduzindo a uma aula nova, separada da aula que está sendo consultada.
 
 ## Servidor, privacidade e contexto

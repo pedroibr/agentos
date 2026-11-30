@@ -1018,7 +1018,7 @@
     gap: 8px;
   }
 
-  .agentos-wrap[data-mode="voice"] .agentos-btn {
+  .agentos-wrap[data-mode="voice"] .agentos-toolbar__group .agentos-btn {
     position: relative;
     width: 44px;
     min-width: 44px;
@@ -1030,7 +1030,7 @@
     flex: 0 0 44px;
   }
 
-  .agentos-wrap[data-mode="voice"] .agentos-btn__label {
+  .agentos-wrap[data-mode="voice"] .agentos-toolbar__group .agentos-btn__label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1042,7 +1042,7 @@
     border: 0;
   }
 
-  .agentos-wrap[data-mode="voice"] .agentos-btn__icon {
+  .agentos-wrap[data-mode="voice"] .agentos-toolbar__group .agentos-btn__icon {
     width: 16px;
     height: 16px;
   }
@@ -1272,7 +1272,14 @@
   .agentos-wrap:is([data-mode="text"], [data-mode="both"]) .agentos-composer__actions { gap: 3px; }
   .agentos-wrap:is([data-mode="text"], [data-mode="both"]) .agentos-composer__actions .agentos-btn { width: 40px; min-width: 40px; flex: none; }
 }
-.agentos-feedback-chat-open { margin-top: 16px; }
+.agentos-feedback-chat-open {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  margin: 16px auto 0;
+  text-align: center;
+}
 .agentos-feedback-chat {
   width: min(900px, calc(100% - 48px));
   height: min(760px, calc(100dvh - 48px));
@@ -1293,7 +1300,14 @@
   max-height: none;
   border: 0;
 }
-.agentos-feedback-chat__close { flex: 0 0 auto; }
+.agentos-feedback-chat__close {
+  flex: 0 0 auto;
+  width: auto;
+  align-self: center;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.agentos-feedback-chat__close-icon { display: none; }
 @media (max-width: 720px) {
   .agentos-feedback-chat {
     width: 100%;
@@ -1302,4 +1316,26 @@
     margin: 0;
   }
   .agentos-feedback-chat .agentos-session-meta { display: none; }
+  .agentos-feedback-chat .agentos-workspace__inner--header { flex-wrap: nowrap; }
+  .agentos-feedback-chat .agentos-voice-stage__lead > div {
+    min-width: 0;
+  }
+  .agentos-feedback-chat :is(.agentos-voice-stage__eyebrow, .agentos-voice-stage__workspace-title) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .agentos-feedback-chat .agentos-feedback-chat__close {
+    flex: 0 0 44px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .agentos-feedback-chat__close-label { display: none; }
+  .agentos-feedback-chat__close-icon {
+    display: block;
+    font-size: 24px;
+    line-height: 1;
+  }
 }

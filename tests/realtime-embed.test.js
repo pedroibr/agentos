@@ -22,6 +22,7 @@ function setup(options={}) {
  const proto=window.HTMLElement.prototype;
  proto.addEventListener=function(type,fn){listen(this,type,fn)};
  proto.showModal=function(){this.setAttribute('open','');};
+ proto.close=function(){this.removeAttribute('open');};
  proto.getBoundingClientRect=function(){return {top:0,height:700,bottom:700,width:1000,left:0,right:1000}};
  for(const el of document.querySelectorAll('*')){el.scrollTop=0;Object.defineProperty(el,'scrollHeight',{configurable:true,get:()=>700});Object.defineProperty(el,'clientHeight',{configurable:true,get:()=>600});}
  const windowListeners={};
@@ -316,13 +317,30 @@ function setup(options={}) {
     assert.ok(last.transcript.some(e=>e.text==='Practice vowel sounds'));
    }
   }
+  if (feedbackMode !== 'voice') button('.agentos-text-input').value = 'Unsent draft';
   await view.trigger(button('.agentos-feedback-chat__close'));
   assert.equal(view.find('.agentos-feedback-chat'),null);
   assert.match(view.find('.agentos-transcript-log').textContent,/Original lesson/);
-  assert.equal(view.calls.some(c=>c.url.endsWith('/transcript-db')&&c.args.method==='POST'),false);
   if (feedbackMode !== 'text') assert.ok(view.tracks.every(t=>t.stopped));
+  assert.equal(view.calls.some(c=>c.url.endsWith('/transcript-db')&&c.args.method==='POST'),false);
+
+  await view.trigger('.agentos-feedback-chat-open');
+  assert.equal(view.find('.agentos-feedback-chat'),dialog,'the same lesson restores its dialogue');
+  if (feedbackMode !== 'voice') {
+   assert.match(button('.agentos-transcript-log').textContent,/Explain my feedback/);
+   assert.equal(button('.agentos-text-input').value,'Unsent draft');
+   await view.trigger(button('.agentos-text-send'));
+   const resumed = view.calls.filter(c=>c.url.endsWith('/text-response')).map(c=>JSON.parse(c.args.body)).at(-1);
+   assert.equal(resumed.session_id,'text-session');
+   assert.deepEqual(resumed.transcript.slice(0,2).map(entry=>entry.text),['Explain my feedback','text reply']);
+  } else {
+   await view.trigger(button('.agentos-start'));
+   assert.ok(view.peers.at(-1).channel.sent.some(event=>event.item?.content?.[0]?.text==='Practice vowel sounds'));
+   await view.trigger(button('.agentos-feedback-chat__close'));
+   assert.ok(view.tracks.every(t=>t.stopped));
+  }
  }
- console.log('PASS integration: feedback Text, Voice and Both isolate context, preserve voice turns and release microphones');
+ console.log('PASS integration: feedback Text, Voice and Both retain their conversation and drafts while closed');
  console.log('PASS integration: realtime embed suite reached completion sentinel');
  clearTimeout(completionWatchdog);
 })().catch(error=>{clearTimeout(completionWatchdog);console.error(error);process.exitCode=1});
