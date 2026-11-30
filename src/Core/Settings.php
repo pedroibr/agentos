@@ -48,6 +48,12 @@ class Settings
         $out['integration_api_key_prefix'] = sanitize_text_field($existing['integration_api_key_prefix'] ?? '');
         $out['integration_api_key_generated_at'] = sanitize_text_field($existing['integration_api_key_generated_at'] ?? '');
 
+        foreach (['accent', 'background', 'surface', 'text'] as $color) {
+            $key = 'appearance_' . $color;
+            $value = isset($out[$key]) ? trim((string) $out[$key]) : '';
+            $out[$key] = $value !== '' ? (sanitize_hex_color($value) ?: '') : '';
+        }
+
         $ctx = $out['context_params'] ?? ['nome', 'produto', 'etapa'];
         if (is_string($ctx)) {
             $ctx = array_map('trim', explode(',', $ctx));

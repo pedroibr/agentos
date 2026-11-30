@@ -104,6 +104,7 @@
       sessionSummary: $('.agentos-session-meta__summary', wrap),
       feedbackContent: $('.agentos-feedback__content', wrap)
     };
+    els.callEnd = $('.agentos-call-end', wrap);
     const canRenderTranscript = transcriptEnabled && !!els.log && !!els.panel;
     if (!transcriptEnabled) {
       logInfo('Transcript disabled', { dataAttr: transcriptAttr, config: cfg.show_transcript });
@@ -125,6 +126,11 @@
     if ((mode === 'text' || mode === 'both') && els.textUI) {
       els.textUI.classList.add('is-visible');
     }
+    const composerActions = $('.agentos-composer__actions', wrap);
+    if (mode === 'both' && composerActions && els.start && els.textSend) {
+      composerActions.insertBefore(els.start, els.textSend);
+      els.start.setAttribute('aria-label', 'Start voice call');
+    }
 
     let pc, micStream, dc, SESSION_ID=null, sessionTicket='';
     let activeModel = '', activeVoice = '';
@@ -133,15 +139,13 @@
     let activeRealtimeBudget = null;
     let activeContext = {};
     let textRequestInFlight = false;
-    let inputRecorder = null;
-    let inputRecorderStream = null;
-    let inputRecorderChunks = [];
-    let inputRecorderMime = '';
-    let inputRecorderActive = false;
-    let inputRecorderDiscard = false;
-    let inputRecorderLimitTimer = 0;
-    let inputRecorderAutoStopped = false;
+    let inputRecording = null;
+    let inputRecorderAcquiring = false;
+    let inputRecorderPending = false;
     let sessionActive = false;
+    let activeCallId = '';
+    let callStartedAt = 0;
+    const callSummaryJobs = new Map();
     let sessionGeneration = 0;
     let toolTicket = '';
     let toolManifest = {};
@@ -187,6 +191,7 @@
 
     function setStartButtonLabel(nextLabel) {
       if (!els.start) return;
+      if (mode === 'both') els.start.setAttribute('aria-label', nextLabel);
       const label = els.start.querySelector('.agentos-btn__label');
       if (label) {
         label.textContent = nextLabel;
@@ -644,8 +649,15 @@
       suppressTranscriptMutationScroll();
       clearTranscriptLog({ scrollMode, suppressScroll: true });
       if (Array.isArray(entries)) {
+        let lastCallId = '';
         entries.forEach((entry) => {
           if (!entry || !entry.role) return;
+          if (entry.callId) {
+            if (entry.callId !== lastCallId) renderCallCard(entries.filter(item => item && item.callId === entry.callId));
+            lastCallId = entry.callId;
+            return;
+          }
+          lastCallId = '';
           const bubble = addBubble(entry.role, entry.text || '', null, {
             forceRender: true,
             suppressScroll: true
@@ -666,6 +678,58 @@
       }
       autoScrollPinned = true;
       scheduleScrollToBottom('renderTranscriptEntries', { force: true, instant });
+    }
+
+    function renderCallCard(entries) {
+      if (!canRenderTranscript || !entries.length) return;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'msg agentos-call-card';
+      const duration = Math.max(0, Math.floor(Number(entries[0].callDuration) || 0));
+      const heading = document.createElement('strong');
+      heading.textContent = '☎  ' + (duration ? Math.floor(duration / 60) + ':' + String(duration % 60).padStart(2, '0') + ' · ' : '') + 'Voice call ended — View transcript';
+      card.appendChild(heading);
+      const excerptEntry = entries.find(entry => entry && entry.text && entry.role === 'user') || entries.find(entry => entry && entry.text);
+      const summaryValue = String(entries[0].callSummary || '').trim();
+      if (summaryValue || callSummaryJobs.has(entries[0].callId)) {
+        const summary = document.createElement('span');
+        summary.textContent = summaryValue || 'Summarizing call…';
+        card.appendChild(summary);
+      } else if (excerptEntry) {
+        const excerpt = document.createElement('span');
+        const value = String(excerptEntry.text).trim();
+        const prefix = excerptEntry.interrupted || excerptEntry.partial ? 'Incomplete excerpt: ' : 'Excerpt: ';
+        excerpt.textContent = prefix + value.slice(0, 150) + (value.length > 150 ? '…' : '');
+        card.appendChild(excerpt);
+      }
+      card.addEventListener('click', () => showCallTranscript(entries, card));
+      els.log.insertBefore(card, transcriptTail);
+    }
+
+    function showCallTranscript(entries, trigger) {
+      const overlay = document.createElement('div'); overlay.className = 'agentos-call-dialog';
+      const panel = document.createElement('section'); panel.className = 'agentos-call-dialog__panel';
+      panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
+      panel.setAttribute('aria-label', 'Voice call transcript');
+      const header = document.createElement('header');
+      const title = document.createElement('strong'); title.textContent = 'Voice call transcript';
+      const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Close';
+      header.appendChild(title); header.appendChild(close); panel.appendChild(header);
+      const body = document.createElement('div'); body.className = 'agentos-call-dialog__body';
+      entries.forEach(entry => {
+        const p = document.createElement('p');
+        p.textContent = (entry.role === 'assistant' ? 'Tutor: ' : 'You: ') + (entry.interrupted ? 'Interrupted: ' : entry.partial ? 'Incomplete: ' : '') + (entry.text || '');
+        body.appendChild(p);
+      });
+      panel.appendChild(body); overlay.appendChild(panel); wrap.appendChild(overlay);
+      const remove = () => { overlay.remove(); trigger.focus?.(); };
+      close.addEventListener('click', remove);
+      overlay.addEventListener('click', event => { if (event.target === overlay) remove(); });
+      overlay.addEventListener('keydown', event => {
+        if (event.key === 'Escape') remove();
+        if (event.key === 'Tab') { event.preventDefault(); close.focus(); }
+      });
+      close.focus();
     }
 
     function renderTranscriptBubble(bubble, entry) {
@@ -749,7 +813,7 @@
     }
 
     function supportsInputRecorder() {
-      return !!(mode === 'text' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+      return !!((mode === 'text' || mode === 'both') && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
     }
 
     function updateTextRecordButton() {
@@ -759,8 +823,10 @@
         els.textRecord.textContent = 'Record unavailable';
         return;
       }
-      els.textRecord.disabled = textRequestInFlight;
-      els.textRecord.textContent = inputRecorderActive ? 'Stop recording' : 'Record';
+      els.textRecord.disabled = textRequestInFlight || inputRecorderAcquiring || inputRecorderPending || !!activeCallId;
+      els.textRecord.textContent = inputRecording && inputRecording.active ? 'Stop recording' : 'Record';
+      els.textRecord.setAttribute('aria-label', els.textRecord.textContent);
+      els.textRecord.setAttribute('title', els.textRecord.textContent);
     }
 
     function appendTranscribedText(text) {
@@ -768,34 +834,29 @@
       const current = els.textInput.value || '';
       const trimmed = String(text || '').trim();
       if (!trimmed) return;
-      els.textInput.value = current
-        ? current.replace(/\s*$/, '') + '\n' + trimmed
-        : trimmed;
+      els.textInput.value = current ? current.replace(/\s*$/, '') + '\n' + trimmed : trimmed;
+      resizeComposer();
       els.textInput.focus();
     }
 
     function cleanupInputRecorder(discard = false) {
-      inputRecorderDiscard = discard;
-      if (inputRecorderLimitTimer) { clearTimeout(inputRecorderLimitTimer); inputRecorderLimitTimer = 0; }
+      const recording = inputRecording;
+      if (!recording) return;
+      recording.discard = recording.discard || discard;
+      if (recording.timer) { clearTimeout(recording.timer); recording.timer = 0; }
+      recording.active = false;
       try {
-        if (inputRecorder && inputRecorder.state !== 'inactive') {
-          inputRecorder.stop();
+        if (recording.recorder && recording.recorder.state !== 'inactive') {
+          inputRecorderPending = !recording.discard;
+          recording.recorder.stop();
         }
-      } catch (_) {}
-      try {
-        if (inputRecorderStream) {
-          inputRecorderStream.getTracks().forEach((track) => track.stop());
-        }
-      } catch (_) {}
-      inputRecorder = null;
-      inputRecorderStream = null;
-      inputRecorderChunks = [];
-      inputRecorderMime = '';
-      inputRecorderActive = false;
+      } catch (_) { inputRecorderPending = false; }
+      recording.stream.getTracks().forEach(track => track.stop());
+      if (recording.discard) { inputRecording = null; inputRecorderPending = false; }
       updateTextRecordButton();
     }
 
-    async function transcribeRecordedAudio(blob) {
+    async function transcribeRecordedAudio(blob, generation) {
       const filename = blob.type && blob.type.indexOf('mp4') !== -1 ? 'recording.m4a' : 'recording.webm';
       const formData = new FormData();
       formData.append('post_id', String(postId));
@@ -803,116 +864,79 @@
       formData.append('anon_id', getAnonId());
       formData.append('session_id', SESSION_ID || '');
       formData.append('session_ticket', sessionTicket || '');
-      if (navigator.language) {
-        formData.append('language', String(navigator.language).split('-')[0]);
-      }
+      if (navigator.language) formData.append('language', String(navigator.language).split('-')[0]);
       formData.append('audio', blob, filename);
-
-      const res = await fetch(restBase + '/text-transcription', {
-        method: 'POST',
-        headers: {'X-WP-Nonce': nonce},
-        body: formData
-      });
+      const res = await fetch(restBase + '/text-transcription', { method: 'POST', headers: {'X-WP-Nonce': nonce}, body: formData });
       const data = await res.json();
+      if (!isCurrentSession(generation)) return null;
       if (data.session_id) SESSION_ID = data.session_id;
       if (data.session_ticket) sessionTicket = data.session_ticket;
-      if (!res.ok) {
-        throw new Error(data?.message || ('Transcription failed (' + res.status + ')'));
-      }
+      if (!res.ok) throw new Error(data?.message || ('Transcription failed (' + res.status + ')'));
       return String(data.text || '').trim();
     }
 
     function preferredRecorderMimeType() {
-      if (!window.MediaRecorder || typeof window.MediaRecorder.isTypeSupported !== 'function') {
-        return '';
-      }
-      const candidates = [
-        'audio/webm;codecs=opus',
-        'audio/webm',
-        'audio/mp4',
-      ];
-      for (const candidate of candidates) {
-        if (window.MediaRecorder.isTypeSupported(candidate)) {
-          return candidate;
-        }
+      if (!window.MediaRecorder || typeof window.MediaRecorder.isTypeSupported !== 'function') return '';
+      for (const candidate of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']) {
+        if (window.MediaRecorder.isTypeSupported(candidate)) return candidate;
       }
       return '';
     }
 
     async function toggleTextRecorder() {
-      if (!supportsInputRecorder() || textRequestInFlight) {
-        return;
-      }
-
-      if (inputRecorderActive) {
+      if (!supportsInputRecorder() || textRequestInFlight || inputRecorderAcquiring || inputRecorderPending || activeCallId) return;
+      if (inputRecording && inputRecording.active) {
         setStatus('Transcribing…');
         cleanupInputRecorder();
         return;
       }
-
+      const generation = sessionGeneration;
+      inputRecorderAcquiring = true;
+      updateTextRecordButton();
       try {
-        inputRecorderChunks = [];
-        inputRecorderMime = preferredRecorderMimeType();
-        inputRecorderStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        inputRecorder = inputRecorderMime ? new MediaRecorder(inputRecorderStream, { mimeType: inputRecorderMime }) : new MediaRecorder(inputRecorderStream);
-        inputRecorderMime = inputRecorder.mimeType || inputRecorderMime || 'audio/webm';
-        inputRecorder.ondataavailable = (event) => {
-          if (event.data && event.data.size > 0) {
-            inputRecorderChunks.push(event.data);
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!isCurrentSession(generation)) { stream.getTracks().forEach(track => track.stop()); return; }
+        const mime = preferredRecorderMimeType();
+        const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        const recording = { recorder, stream, chunks: [], mime: recorder.mimeType || mime || 'audio/webm', generation, active: true, discard: false, autoStopped: false, timer: 0 };
+        inputRecording = recording;
+        recorder.ondataavailable = event => { if (event.data && event.data.size > 0) recording.chunks.push(event.data); };
+        recorder.onstop = async () => {
+          if (recording.timer) clearTimeout(recording.timer);
+          recording.stream.getTracks().forEach(track => track.stop());
+          const blob = recording.chunks.length ? new Blob(recording.chunks, { type: recording.mime }) : null;
+          if (inputRecording === recording) inputRecording = null;
+          if (recording.discard || !isCurrentSession(generation) || !blob || !blob.size) {
+            if (isCurrentSession(generation)) { inputRecorderPending = false; updateTextRecordButton(); if (!recording.discard) setStatus('Ready'); }
+            return;
           }
-        };
-        inputRecorder.onstop = async () => {
-          const blob = inputRecorderChunks.length ? new Blob(inputRecorderChunks, { type: inputRecorderMime || 'audio/webm' }) : null;
-          inputRecorder = null;
-          if (inputRecorderStream) {
-            inputRecorderStream.getTracks().forEach((track) => track.stop());
-          }
-          inputRecorderStream = null;
-          inputRecorderActive = false;
+          inputRecorderPending = true;
           updateTextRecordButton();
-          const discardResult = inputRecorderDiscard;
-          const autoStopped = inputRecorderAutoStopped;
-          inputRecorderAutoStopped = false;
-          inputRecorderDiscard = false;
-          if (discardResult) {
-            inputRecorderChunks = [];
-            setStatus('Ready');
-            return;
-          }
-          if (!blob || !blob.size) {
-            setStatus('Ready');
-            return;
-          }
           try {
-            if (els.textRecord) els.textRecord.disabled = true;
-            const text = await transcribeRecordedAudio(blob);
+            const text = await transcribeRecordedAudio(blob, generation);
+            if (!isCurrentSession(generation)) return;
             appendTranscribedText(text);
-            setStatus(autoStopped ? 'Recording stopped at the 60-second limit; the captured clip was transcribed.' : 'Ready');
+            setStatus(recording.autoStopped ? 'Recording stopped at the 60-second limit; the captured clip was transcribed.' : 'Ready');
           } catch (err) {
-            logError('Text transcription failed', err);
-            setStatus('Error: ' + (err && err.message ? err.message : 'Unable to transcribe audio'));
+            if (isCurrentSession(generation)) { logError('Text transcription failed', { name: err && err.name || 'Error' }); setStatus('Error: ' + (err && err.message ? err.message : 'Unable to transcribe audio')); }
           } finally {
-            inputRecorderChunks = [];
-            updateTextRecordButton();
+            if (isCurrentSession(generation)) { inputRecorderPending = false; updateTextRecordButton(); }
           }
         };
-        inputRecorder.start();
-        inputRecorderActive = true;
-        inputRecorderAutoStopped = false;
-        inputRecorderLimitTimer = setTimeout(() => {
-          inputRecorderLimitTimer = 0;
-          if (inputRecorderActive && inputRecorder && inputRecorder.state !== 'inactive') {
-            inputRecorderAutoStopped = true;
+        recorder.start();
+        recording.timer = setTimeout(() => {
+          recording.timer = 0;
+          if (recording.active && recording.recorder.state !== 'inactive') {
+            recording.autoStopped = true;
             setStatus('Recording reached the 60-second limit. Transcribing the captured clip…');
-            try { inputRecorder.stop(); } catch (_) {}
+            cleanupInputRecorder();
           }
         }, 60000);
-        updateTextRecordButton();
         setStatus('Listening…');
       } catch (err) {
-        logError('Text recorder failed', err);
-        cleanupInputRecorder(true);
-        setStatus('Error: ' + (err && err.message ? err.message : 'Unable to access microphone'));
+        if (isCurrentSession(generation)) { logError('Text recorder failed', { name: err && err.name || 'Error' }); cleanupInputRecorder(true); setStatus('Error: ' + (err && err.message ? err.message : 'Unable to access microphone')); }
+      } finally {
+        if (isCurrentSession(generation)) { inputRecorderAcquiring = false; updateTextRecordButton(); }
       }
     }
 
@@ -921,6 +945,9 @@
     }
 
     function teardownRealtimeSession() {
+      const endedCall = mode === 'both' && !!activeCallId;
+      if (endedCall) finishCurrentCall();
+      wrap.dataset.callActive = '0';
       if (realtimeTools) { realtimeTools.dispose(); realtimeTools = null; }
       cancelToolApproval();
       closeToolAccess();
@@ -943,6 +970,7 @@
       micStream = null;
       playbackActive = false;
       inputSpeechActive = false;
+      if (endedCall && canRenderTranscript && !selectedSessionId) renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
     }
 
     function closeToolAccess() {
@@ -1092,6 +1120,9 @@
 
     function resetCurrentSession(options = {}) {
       teardownRealtimeSession();
+      activeCallId = ''; callStartedAt = 0;
+      inputRecorderAcquiring = false; inputRecorderPending = false;
+      callSummaryJobs.clear();
       if (transcriptLedger) transcriptLedger.clear();
       realtimeTranscriptEntries.clear();
       realtimeBubbles.clear();
@@ -1374,6 +1405,7 @@
           partial: false,
           resumeEligible: true
         };
+        if (mode === 'both' && activeCallId) saved.callId = activeCallId;
         realtimeTranscriptEntries.set(entry.key, saved);
         realtimeKeysByTranscriptEntry.set(saved, entry.key);
         transcript.push(saved);
@@ -1566,6 +1598,7 @@
       if (hadUnconfirmedResponse) voiceUsageMissing = true;
       logWarn('Realtime connection ended', { reason });
       if (transcriptLedger) { transcriptLedger.markPendingInterrupted(); transcriptLedger.discardUnplayedResponses(); }
+      finishCurrentCall();
       sendUsageUpdate('paused', hadUnconfirmedResponse ? 'disconnected_with_unconfirmed_usage' : reason);
       teardownRealtimeSession();
       setSessionState('error');
@@ -1577,6 +1610,7 @@
         ? 'Connection ended before final provider usage arrived. The usage total is marked incomplete; save this session before starting another.'
         : (hadOpenSpeech ? 'Connection ended while you were speaking. The incomplete utterance is retained as partial context.' : 'Connection ended. You can resume this session.'));
       activateCurrentSessionView();
+      if (mode === 'both') renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
     }
 
     async function getToken(generation) {
@@ -1678,7 +1712,17 @@
     async function sendTextMessage(txt) {
       const msg = (txt || '').trim();
       if (!msg) return false;
+      if (inputRecorderAcquiring || inputRecorderPending || inputRecording) { setStatus('Finish the recording before sending a message.'); return false; }
       if (mode === 'text') return await sendTextMessageViaResponses(msg);
+      if (mode === 'both') {
+        if (activeCallId) { setStatus('End the voice call before sending a message.'); return false; }
+        if (voiceUsageMissing) { setStatus('Voice usage could not be confirmed. Save this conversation before continuing.'); return false; }
+        if (realtimeUsageQueue.length && !(await drainRealtimeUsage({ heartbeat: true }))) {
+          setStatus('Voice usage could not be reported. Retry before sending a message.');
+          return false;
+        }
+        return await sendTextMessageViaResponses(msg);
+      }
       const channel = dc;
       if (!channel || channel.readyState !== 'open') {
         setStatus('Voice connection is not ready. Reconnect before sending.');
@@ -1829,15 +1873,24 @@
     els.textSend?.addEventListener('click', async () => {
       if (!els.textInput) return;
       const sent = await sendTextMessage(els.textInput.value);
-      if (sent && els.textInput) els.textInput.value = '';
+      if (sent && els.textInput) { els.textInput.value = ''; els.textInput.style.height = ''; }
     });
 
     els.textRecord?.addEventListener('click', async () => {
       await toggleTextRecorder();
     });
 
+    els.callEnd?.addEventListener('click', () => { if (els.stop && !els.stop.disabled) els.stop.click(); });
+
     // main connect
     els.start.addEventListener('click', async () => {
+      if (textRequestInFlight || inputRecorderAcquiring || inputRecorderPending || inputRecording) { setStatus('Finish the current text or recording before starting voice.'); return; }
+      if (callSummaryJobs.size) {
+        const beforeSummary = sessionGeneration;
+        setStatus('Finishing call summary…');
+        await Promise.allSettled(Array.from(callSummaryJobs.values()));
+        if (!isCurrentSession(beforeSummary)) return;
+      }
       const isResumeAttempt = !!SESSION_ID;
       const generation = sessionLifecycle ? sessionLifecycle.begin() : sessionGeneration + 1;
       sessionGeneration = generation;
@@ -1849,6 +1902,7 @@
           if (!reported || realtimeUsageQueue.length) throw new Error('Pending voice usage could not be confirmed. Retry when the network is available.');
         }
         logInfo('Start clicked', { agentId, postId, mode });
+        if (mode === 'both') { activeCallId = uuidv4(); callStartedAt = Date.now(); }
         els.start.disabled = true; if (els.save) els.save.disabled = true;
         activeModel = ''; activeVoice = '';
         window._agentosModel = ''; window._agentosVoice = '';
@@ -1947,6 +2001,7 @@
         restoreRealtimeConversation(user_prompt, isResumeAttempt);
 
         els.stop.disabled = false; if (els.save) els.save.disabled = true;
+        if (mode === 'both') wrap.dataset.callActive = '1';
         setStartButtonLabel(startButtonDefaultLabel || 'Start voice');
         // Enable save after some content arrives
         if (els.save) {
@@ -1983,7 +2038,50 @@
       }
     });
 
+    function finishCurrentCall() {
+      if (mode !== 'both' || !activeCallId) return null;
+      const finishedId = activeCallId;
+      const duration = Math.max(0, Math.round((Date.now() - callStartedAt) / 1000));
+      transcript.forEach(entry => { if (entry.callId === activeCallId) entry.callDuration = duration; });
+      activeCallId = ''; callStartedAt = 0;
+      return finishedId;
+    }
+
+    function queueCallSummary(callId) {
+      if (!callId || !SESSION_ID || !sessionTicket || voiceUsageMissing) return;
+      const entries = transcript.filter(entry => entry.callId === callId && entry.text);
+      if (!entries.length) return;
+      const generation = sessionGeneration;
+      const sessionId = SESSION_ID;
+      const ticket = sessionTicket;
+      const job = (async () => {
+        try {
+          const response = await fetch(restBase + '/text-response', {
+            method: 'POST', headers: {'Content-Type':'application/json','X-WP-Nonce':nonce},
+            body: JSON.stringify({ purpose: 'call_summary', message: 'Summarize the call', post_id: postId, agent_id: agentId,
+              session_id: sessionId, session_ticket: ticket, anon_id: getAnonId(), ctx: getCtxFromURL(contextParams),
+              transcript: entries.map(entry => ({ role: entry.role, text: entry.text, interrupted: !!entry.interrupted, partial: !!entry.partial })) })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error('Call summary unavailable');
+          if (!isCurrentSession(generation) || SESSION_ID !== sessionId || !transcript.includes(entries[0])) return;
+          entries[0].callSummary = String(data.text || '').trim();
+          if (data.usage) {
+            sessionStats.tokensText = Math.max(sessionStats.tokensText, parseInt(data.usage.session_text_tokens || '0', 10) || 0);
+            sessionStats.tokensTotal = Math.max(sessionStats.tokensTotal, parseInt(data.usage.session_total_tokens || '0', 10) || 0);
+          }
+        } catch (error) { logWarn('Call summary unavailable', { name: error && error.name || 'Error' }); }
+        finally {
+          callSummaryJobs.delete(callId);
+          if (isCurrentSession(generation) && SESSION_ID === sessionId && !selectedSessionId) renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
+        }
+      })();
+      callSummaryJobs.set(callId, job);
+    }
+
     els.stop.addEventListener('click', async () => {
+      if (els.stop.disabled) return;
+      els.stop.disabled = true;
       sessionActive = false;
       clearRealtimeUsageTimer();
       const finalized = await finalizePendingRealtimeResponse();
@@ -1996,14 +2094,20 @@
       const hadOpenSpeech = inputSpeechActive;
       const pendingPartials = transcriptLedger ? transcriptLedger.markPendingInterrupted() : 0;
       const unplayedResponses = transcriptLedger ? transcriptLedger.discardUnplayedResponses() : 0;
+      const finishedCallId = finishCurrentCall();
       teardownRealtimeSession();
       els.stop.disabled = true;
       els.start.disabled = false;
-      setStartButtonLabel('Resume voice');
+      setStartButtonLabel(mode === 'both' ? 'Start voice call' : 'Resume voice');
       if (els.save) els.save.disabled = transcript.length === 0;
-      setStatus(pendingPartials || unplayedResponses || hadOpenSpeech ? 'Paused. Interrupted and incomplete text is retained as partial context.' : 'Paused');
+      setStatus(pendingPartials || unplayedResponses || hadOpenSpeech ? 'Call ended. Interrupted and incomplete text is retained as partial context.' : (mode === 'both' ? 'Call ended' : 'Paused'));
       setSessionState('idle');
       activateCurrentSessionView();
+      if (mode === 'both') renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
+      if (mode === 'both' && finalized && reported && realtimeUsageQueue.length === 0) {
+        queueCallSummary(finishedCallId);
+        if (finishedCallId) renderTranscriptEntries(transcript, { scrollMode: 'bottom' });
+      }
       await sendUsageUpdate('paused', finalized ? 'stopped' : 'stopped_with_unconfirmed_usage');
     });
 
@@ -2011,6 +2115,12 @@
       let savingGeneration = null;
       try {
         if (textRequestInFlight) { setStatus('Wait for the current response before saving.'); return; }
+        if (callSummaryJobs.size) {
+          const generationBeforeSummary = sessionGeneration;
+          setStatus('Finishing call summary…');
+          await Promise.allSettled(Array.from(callSummaryJobs.values()));
+          if (!isCurrentSession(generationBeforeSummary)) return;
+        }
         sessionActive = false;
         clearRealtimeUsageTimer();
         const finalized = await finalizePendingRealtimeResponse();
@@ -2023,6 +2133,7 @@
         const hadOpenSpeech = inputSpeechActive;
         const pendingPartials = transcriptLedger ? transcriptLedger.markPendingInterrupted() : 0;
         const unplayedResponses = transcriptLedger ? transcriptLedger.discardUnplayedResponses() : 0;
+        finishCurrentCall();
         if (sessionActive) await sendUsageUpdate('paused', finalized ? 'saving' : 'saving_with_unconfirmed_usage');
         teardownRealtimeSession();
         savingGeneration = sessionGeneration;
@@ -2046,7 +2157,8 @@
           user_agent: navigator.userAgent,
           transcript: transcript.map((entry) => ({
             role: entry.role, text: entry.text, itemId: entry.itemId || '', responseId: entry.responseId || '', previousItemId: entry.previousItemId || '',
-            interrupted: entry.interrupted === true, partial: entry.partial === true, resumeEligible: entry.resumeEligible !== false
+            interrupted: entry.interrupted === true, partial: entry.partial === true, resumeEligible: entry.resumeEligible !== false,
+            callId: entry.callId || '', callDuration: entry.callDuration || 0, callSummary: entry.callSummary || ''
           })),
           tokens_realtime: sessionStats.tokensRealtime,
           tokens_text: sessionStats.tokensText,
@@ -2185,8 +2297,15 @@
       const value = els.textInput.value;
       if (!String(value || '').trim()) return;
       const sent = await sendTextMessage(value);
-      if (sent && els.textInput) els.textInput.value = '';
+      if (sent && els.textInput) { els.textInput.value = ''; els.textInput.style.height = ''; }
     });
+
+    const resizeComposer = () => {
+      if (!els.textInput) return;
+      els.textInput.style.height = 'auto';
+      els.textInput.style.height = `${Math.min(120, Math.max(36, els.textInput.scrollHeight))}px`;
+    };
+    els.textInput?.addEventListener('input', resizeComposer);
 
     loadHistory();
 
@@ -2217,6 +2336,7 @@
       logDebug('Transcript observer attached');
     }
 
+    if (mode === 'both') updateTextRecordButton();
     if (mode === 'text') {
       setStatus('Ready');
       if (els.stop) els.stop.disabled = true;

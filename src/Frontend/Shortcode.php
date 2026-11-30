@@ -71,6 +71,14 @@ class Shortcode
         }
 
         $settings = $this->settings->get();
+        $appearance = [];
+        foreach (['accent', 'background', 'surface', 'text'] as $color) {
+            $value = sanitize_hex_color((string) ($settings['appearance_' . $color] ?? ''));
+            if ($value) {
+                $appearance[] = '--agentos-' . ($color === 'background' ? 'bg' : $color) . ':' . $value;
+            }
+        }
+        $appearanceStyle = implode(';', $appearance);
         $contextParams = !empty($agent['context_params']) ? (array) $agent['context_params'] : (array) ($settings['context_params'] ?? []);
 
         $config = [

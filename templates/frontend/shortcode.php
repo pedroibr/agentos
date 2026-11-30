@@ -16,7 +16,7 @@
   data-show-transcript="<?php echo $transcriptEnabled ? '1' : '0'; ?>"
   data-feedback-mode="inline"
   data-session-state="idle"
-  style="--agentos-transcript-height: <?php echo esc_attr($heightValue); ?>;">
+  style="--agentos-transcript-height: <?php echo esc_attr($heightValue); ?>;<?php echo esc_attr($appearanceStyle); ?>">
   <div class="agentos-shell">
     <aside
       id="agentos-sidebar-<?php echo esc_attr($agentData['slug']); ?>"
@@ -94,6 +94,11 @@
         </div>
 
         <div class="agentos-workspace__body">
+          <div class="agentos-call-stage" aria-live="polite">
+            <div class="agentos-call-stage__icon" aria-hidden="true">◉</div>
+            <p><?php esc_html_e('Voice call in progress', 'agentos'); ?></p>
+            <button type="button" class="agentos-call-end"><?php esc_html_e('End call', 'agentos'); ?></button>
+          </div>
           <div class="agentos-workspace__main">
             <div class="agentos-workspace__inner agentos-workspace__inner--main">
               <?php if ($transcriptEnabled) : ?>
@@ -151,7 +156,7 @@
                 id="agentos-text-input-<?php echo esc_attr($agentData['slug']); ?>"
                 class="agentos-text-input"
                 placeholder="<?php esc_attr_e('Write your message', 'agentos'); ?>"
-                rows="3"></textarea>
+                rows="1"></textarea>
               <div class="agentos-composer__actions">
                 <button class="agentos-btn agentos-btn--ghost agentos-text-record" type="button">
                   <?php esc_html_e('Record', 'agentos'); ?>

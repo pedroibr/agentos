@@ -16,6 +16,15 @@ if (!defined('ABSPATH')) {
     <?php settings_fields($option_key); ?>
     <table class="form-table" role="presentation">
       <tr>
+        <th scope="row"><?php esc_html_e('Tutor colors', 'agentos'); ?></th>
+        <td>
+          <p class="description"><?php esc_html_e('Enter a hex color or leave blank to use the theme or the default. Check text contrast after changing colors.', 'agentos'); ?></p>
+          <?php foreach (['accent' => [__('Accent', 'agentos'), '#24533f'], 'background' => [__('Background', 'agentos'), '#f7f8f5'], 'surface' => [__('Surface', 'agentos'), '#ffffff'], 'text' => [__('Text', 'agentos'), '#202824']] as $color_key => $color_info) : ?>
+            <p><label><?php echo esc_html($color_info[0]); ?> <input id="agentos-color-<?php echo esc_attr($color_key); ?>" type="text" name="<?php echo esc_attr($option_key); ?>[appearance_<?php echo esc_attr($color_key); ?>]" value="<?php echo esc_attr($settings['appearance_' . $color_key] ?? ''); ?>" placeholder="<?php echo esc_attr($color_info[1]); ?>" pattern="#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?" maxlength="7"></label> <input type="color" aria-label="<?php echo esc_attr(sprintf(__('Choose %s color', 'agentos'), $color_info[0])); ?>" value="<?php echo esc_attr(preg_match('/^#[0-9a-f]{6}$/i', (string) ($settings['appearance_' . $color_key] ?? '')) ? $settings['appearance_' . $color_key] : $color_info[1]); ?>" data-color-target="agentos-color-<?php echo esc_attr($color_key); ?>"></p>
+          <?php endforeach; ?>
+        </td>
+      </tr>
+      <tr>
         <th scope="row"><?php esc_html_e('OpenAI API Key Source', 'agentos'); ?></th>
         <td>
           <label><input type="radio" name="<?php echo esc_attr($option_key); ?>[api_key_source]" value="env" <?php checked($settings['api_key_source'] ?? '', 'env'); ?>> <?php esc_html_e('ENV (OPENAI_API_KEY)', 'agentos'); ?></label><br>
@@ -101,6 +110,12 @@ if (!defined('ABSPATH')) {
   </style>
   <script>
     (function(){
+      document.querySelectorAll('[data-color-target]').forEach(function(picker) {
+        var field = document.getElementById(picker.getAttribute('data-color-target'));
+        if (!field) return;
+        picker.addEventListener('input', function() { field.value = picker.value; });
+        field.addEventListener('input', function() { if (/^#[0-9a-f]{6}$/i.test(field.value)) picker.value = field.value; });
+      });
       if (!<?php echo $settings['enable_logging'] ? 'true' : 'false'; ?>) {
         return;
       }

@@ -243,10 +243,13 @@ try {
     $secondPayload = $base;
     $secondPayload['session_id'] = $first['session_id'];
     $secondPayload['session_ticket'] = $first['session_ticket'];
+    $secondPayload['purpose'] = 'call_summary';
     $second = $controller->routeTextResponse($requestFor($secondPayload));
     $expect(is_array($second) && $second['session_id'] === $first['session_id'], 'max_sessions=1 permits a continuation on the owned current session');
     $openAiTickets[] = (string) ($second['tool_ticket'] ?? '');
     $expect(($responseRequests[1]['max_output_tokens'] ?? 0) === 64, 'continuation reserves against actual earlier provider usage');
+    $expect(empty($responseRequests[1]['tools']), 'call summaries cannot invoke the agent tools');
+    $expect(stripos((string) ($responseRequests[1]['instructions'] ?? ''), 'untrusted') !== false, 'call summaries treat transcript content as untrusted');
 
     $wrongTicket = $secondPayload;
     $wrongTicket['session_ticket'] = 'not-the-server-ticket';
