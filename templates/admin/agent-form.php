@@ -232,6 +232,20 @@ $title = $is_edit ? __('Edit Agent', 'agentos') : __('Add New Agent', 'agentos')
         </select></td>
       </tr>
       <tr>
+        <th scope="row"><label for="agentos-feedback-chat-text-model"><?php esc_html_e('Feedback conversation text model', 'agentos'); ?></label></th>
+        <td>
+          <input type="text" id="agentos-feedback-chat-text-model" name="agent[feedback_chat_text_model]" value="<?php echo esc_attr($agent['feedback_chat_text_model'] ?? ''); ?>" class="regular-text">
+          <p class="description"><?php esc_html_e('Model ID for text replies, including in Voice + Text mode. Leave blank to use the model that generated the saved feedback. If that model was not recorded, the agent’s text model is used.', 'agentos'); ?></p>
+        </td>
+      </tr>
+      <tr>
+        <th scope="row"><label for="agentos-feedback-chat-realtime-model"><?php esc_html_e('Feedback conversation voice model', 'agentos'); ?></label></th>
+        <td>
+          <input type="text" id="agentos-feedback-chat-realtime-model" name="agent[feedback_chat_realtime_model]" value="<?php echo esc_attr($agent['feedback_chat_realtime_model'] ?? ''); ?>" class="regular-text">
+          <p class="description"><?php esc_html_e('Realtime model ID for calls about feedback. Leave blank to use the regular voice model for this lesson.', 'agentos'); ?></p>
+        </td>
+      </tr>
+      <tr>
         <th scope="row"><label for="agentos-feedback-chat-prompt"><?php esc_html_e('Feedback conversation system prompt', 'agentos'); ?></label></th>
         <td><textarea id="agentos-feedback-chat-prompt" name="agent[feedback_chat_system_prompt]" rows="5" class="large-text"><?php echo esc_textarea($agent['feedback_chat_system_prompt'] ?? ''); ?></textarea>
           <p class="description"><?php esc_html_e('Instructions for the temporary feedback conversation, separate from the lesson and analysis prompts.', 'agentos'); ?></p></td>

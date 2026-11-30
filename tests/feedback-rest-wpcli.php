@@ -31,6 +31,7 @@ class AgentOSUsageRestSmokeSettings extends Settings
 class AgentOSUsageRestSmokeAgents extends AgentRepository
 {
     public string $agentSlug;
+    public string $feedbackTextModel = '';
 
     public function __construct(string $agentSlug)
     {
@@ -50,6 +51,8 @@ class AgentOSUsageRestSmokeAgents extends AgentRepository
             'require_subscription' => true,
             'feedback_chat_enabled' => true,
             'feedback_chat_mode' => 'both',
+            'feedback_chat_text_model' => $this->feedbackTextModel,
+            'feedback_chat_realtime_model' => 'gpt-realtime',
             'feedback_chat_system_prompt' => 'Help the learner understand the feedback.',
             'session_token_cap' => 0,
         ]);
@@ -250,12 +253,14 @@ try {
         'user_email' => '', 'user_agent' => '',
         'transcript' => [['role' => 'user', 'text' => 'Original lesson statement']],
         'analysis_status' => 'succeeded', 'analysis_feedback' => 'Practice more questions.',
+        'analysis_model' => 'gpt-4.1-nano',
     ]);
     $expect((bool) $lessonId, 'synthetic lesson created');
     $feedbackPayload = $base;
     $feedbackPayload['purpose'] = 'feedback_chat';
     $feedbackPayload['feedback_lesson_id'] = $lessonId;
     $first = $controller->routeTextResponse($requestFor($feedbackPayload));
+    $expect(($responseRequests[0]['model'] ?? '') === 'gpt-4.1-nano', 'text uses the recorded analysis model by default');
     $expect(strpos((string) ($responseRequests[0]['instructions'] ?? ''), 'Practice more questions.') !== false, 'server includes stored feedback');
     $expect(strpos((string) ($responseRequests[0]['instructions'] ?? ''), 'Original lesson statement') !== false, 'server includes stored lesson');
     $expect(empty($responseRequests[0]['tools']), 'feedback conversation has no tools');
@@ -269,6 +274,7 @@ try {
     $voicePayload['session_ticket'] = $first['session_ticket'];
     $voice = $controller->routeRealtimeToken($requestFor($voicePayload));
     $expect(is_array($voice) && $voice['session_id'] === $first['session_id'], 'Both reuses the separate feedback usage session for voice');
+    $expect(($realtimeRequests[0]['session']['model'] ?? '') === 'gpt-realtime' && $voice['model'] === 'gpt-realtime', 'voice uses its configured feedback override');
     $voiceInstructions = (string) ($realtimeRequests[0]['session']['instructions'] ?? '');
     $expect(strpos($voiceInstructions, 'Original lesson statement') !== false && strpos($voiceInstructions, 'Practice more questions.') !== false, 'voice receives the server-owned lesson and feedback');
     $expect(empty($realtimeRequests[0]['session']['tools']), 'feedback voice session has no tools');
@@ -288,8 +294,10 @@ try {
     $secondPayload['session_id'] = $first['session_id'];
     $secondPayload['session_ticket'] = $first['session_ticket'];
     $secondPayload['transcript'][] = ['role' => 'assistant', 'text' => 'Voice call context to retain'];
+    $agents->feedbackTextModel = 'gpt-4.1';
     $second = $controller->routeTextResponse($requestFor($secondPayload));
     $expect(is_array($second) && $second['session_id'] === $first['session_id'], 'max_sessions=1 permits a continuation on the owned current session');
+    $expect(($responseRequests[1]['model'] ?? '') === 'gpt-4.1' && ($countRequests[1]['model'] ?? '') === 'gpt-4.1', 'text override is used for generation and usage preflight');
     $openAiTickets[] = (string) ($second['tool_ticket'] ?? '');
     $expect(($responseRequests[1]['max_output_tokens'] ?? 0) === 64, 'continuation reserves against actual earlier provider usage');
     $expect(empty($responseRequests[1]['tools']), 'feedback text continuation cannot invoke agent tools');

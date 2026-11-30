@@ -38,6 +38,9 @@ class Context
         return [
             'instructions' => trim((string) ($agent['feedback_chat_system_prompt'] ?? '')),
             'lesson_data' => $data,
+            'model' => $mode === 'voice'
+                ? trim((string) ($agent['feedback_chat_realtime_model'] ?? ''))
+                : (trim((string) ($agent['feedback_chat_text_model'] ?? '')) ?: trim((string) ($row['analysis_model'] ?? ''))),
         ];
     }
 }

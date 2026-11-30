@@ -347,6 +347,10 @@ class RestController
         if ($feedbackLessonId) {
             $feedbackContext = \AgentOS\Feedback\Context::prepare($this->transcripts->find($feedbackLessonId), $agent, $postId, $agentId, $userKey, 'voice');
             if (is_wp_error($feedbackContext)) return $feedbackContext;
+            $feedbackModel = sanitize_text_field($feedbackContext['model']);
+            if ($feedbackModel !== '') {
+                $config['model'] = Config::resolveRealtimeModel($feedbackModel);
+            }
         } elseif ($request->get_param('purpose') === 'feedback_chat') {
             return new WP_Error('feedback_chat_forbidden', __('This saved lesson is unavailable.', 'agentos'), ['status' => 403]);
         }
@@ -732,7 +736,10 @@ class RestController
             if (!$summaryEntries) return new WP_Error('empty_call', __('The call has no transcript to summarize.', 'agentos'), ['status' => 400]);
             $input = $this->buildResponsesInput($summaryEntries);
         }
-        $textModel = sanitize_text_field($config['text_model'] ?? Config::FALLBACK_TEXT_MODEL) ?: Config::FALLBACK_TEXT_MODEL;
+        $textModel = $isFeedbackChat ? sanitize_text_field($feedbackContext['model']) : '';
+        if ($textModel === '') {
+            $textModel = sanitize_text_field($config['text_model'] ?? '') ?: Config::FALLBACK_TEXT_MODEL;
+        }
 
         $payload = [
             'model' => $textModel,

@@ -36,6 +36,8 @@ class AgentRepository
             'analysis_auto_run' => false,
             'feedback_chat_enabled' => false,
             'feedback_chat_mode' => 'text',
+            'feedback_chat_text_model' => '',
+            'feedback_chat_realtime_model' => '',
             'feedback_chat_system_prompt' => '',
             'require_subscription' => false,
             'session_token_cap' => 0,
@@ -188,6 +190,8 @@ class AgentRepository
         $agent['feedback_chat_enabled'] = !empty($input['feedback_chat_enabled']);
         $feedbackMode = sanitize_key($input['feedback_chat_mode'] ?? 'text');
         $agent['feedback_chat_mode'] = in_array($feedbackMode, ['text', 'voice', 'both'], true) ? $feedbackMode : 'text';
+        $agent['feedback_chat_text_model'] = sanitize_text_field($input['feedback_chat_text_model'] ?? '');
+        $agent['feedback_chat_realtime_model'] = sanitize_text_field($input['feedback_chat_realtime_model'] ?? '');
         $agent['feedback_chat_system_prompt'] = sanitize_textarea_field($input['feedback_chat_system_prompt'] ?? '');
 
         $agent['require_subscription'] = !empty($input['require_subscription']);
