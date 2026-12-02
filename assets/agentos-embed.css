@@ -27,7 +27,10 @@
   --agentos-shell-mobile-min-height: clamp(440px, 72dvh, 760px);
   font-family: var(--agentos-font-family);
   font-size: var(--agentos-font-size);
+  font-weight: 400;
   line-height: var(--agentos-line-height);
+  letter-spacing: normal;
+  text-transform: none;
   color: var(--agentos-text);
   display: block;
   width: 100%;
@@ -105,7 +108,7 @@
 }
 
 .agentos-sidebar__post-title {
-  font-size: 0.92rem;
+  font-size: 15px;
   font-weight: 600;
   color: var(--agentos-text);
 }
@@ -128,13 +131,27 @@
   color: var(--agentos-text-muted);
 }
 
-.agentos-sidebar__title,
-.agentos-voice-stage__workspace-title {
-  margin: 4px 0 0;
-  font-size: 1rem;
-  line-height: 1.2;
-  font-weight: 600;
-  color: var(--agentos-text);
+/* WordPress page builders often apply their own typography to headings and paragraphs. */
+.agentos-wrap :is(.agentos-sidebar__title, .agentos-voice-stage__workspace-title) {
+  margin: 4px 0 0 !important;
+  font-family: var(--agentos-font-family) !important;
+  font-size: 16px !important;
+  line-height: 1.2 !important;
+  font-weight: 600 !important;
+  color: var(--agentos-text) !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+}
+
+.agentos-wrap p {
+  margin: var(--agentos-paragraph-margin, 0) !important;
+  font-family: var(--agentos-font-family) !important;
+  font-size: var(--agentos-paragraph-size, var(--agentos-font-size)) !important;
+  font-weight: 400 !important;
+  line-height: var(--agentos-paragraph-line-height, var(--agentos-line-height)) !important;
+  color: var(--agentos-paragraph-color, var(--agentos-text)) !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
 }
 
 .agentos-sidebar__new {
@@ -231,8 +248,8 @@
 .agentos-session-list__empty {
   margin: 0;
   padding: 10px 12px;
-  color: var(--agentos-text-muted);
-  font-size: 0.92rem;
+  --agentos-paragraph-color: var(--agentos-text-muted);
+  --agentos-paragraph-size: 15px;
 }
 
 .agentos-session-item {
@@ -245,6 +262,7 @@
   border-radius: 12px;
   background: transparent;
   color: var(--agentos-text);
+  font: inherit;
   text-align: left;
   cursor: pointer;
 }
@@ -265,7 +283,7 @@
 .agentos-session-item__meta,
 .agentos-session-item__summary {
   color: var(--agentos-text-muted);
-  font-size: 0.84rem;
+  font-size: 13px;
 }
 
 .agentos-sidebar__footer {
@@ -273,11 +291,12 @@
   padding-top: 4px;
 }
 
-.agentos-sidebar__back-link {
+.agentos-wrap .agentos-sidebar__back-link {
   display: inline-flex;
   align-items: center;
   color: var(--agentos-text-muted);
-  font-size: 0.84rem;
+  font-family: var(--agentos-font-family);
+  font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   letter-spacing: 0.04em;
@@ -369,19 +388,12 @@
 
 .agentos-session-meta__summary {
   color: var(--agentos-text);
-  font-size: 0.92rem;
+  font-size: 15px;
   font-weight: 500;
 }
 
 .agentos-feedback {
   padding: 0 0 18px;
-}
-
-.agentos-feedback__title {
-  margin: 0 0 8px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--agentos-text);
 }
 
 .agentos-feedback__content {
@@ -393,8 +405,7 @@
 
 .agentos-feedback__placeholder,
 .agentos-feedback__body {
-  margin: 0;
-  color: var(--agentos-text-muted);
+  --agentos-paragraph-color: var(--agentos-text-muted);
   white-space: pre-wrap;
 }
 
@@ -414,18 +425,18 @@
   overflow: hidden;
 }
 
-.agentos-transcript__header,
-.agentos-feedback__title {
+.agentos-wrap :is(.agentos-transcript__header, .agentos-feedback__title) {
   box-sizing: border-box;
-  margin: 0;
+  margin: 0 !important;
   padding: 14px 16px 12px;
   border-bottom: var(--agentos-border);
-  color: var(--agentos-text-muted);
-  font-size: 12px;
-  line-height: 1.4;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  color: var(--agentos-text-muted) !important;
+  font-family: var(--agentos-font-family) !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+  font-weight: 600 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.06em !important;
 }
 
 .agentos-transcript__header {
@@ -455,10 +466,9 @@
 }
 
 .agentos-transcript__hint-text {
-  margin: 0;
-  font-size: 0.82rem;
-  line-height: 1.45;
-  color: #8a8a84;
+  --agentos-paragraph-size: 13px;
+  --agentos-paragraph-line-height: 1.45;
+  --agentos-paragraph-color: #8a8a84;
 }
 
 .agentos-transcript-tail {
@@ -524,7 +534,7 @@
   gap: 8px;
   min-height: 30px;
   color: var(--agentos-text-muted);
-  font-size: 0.86rem;
+  font-size: 14px;
   font-weight: 500;
 }
 
@@ -557,7 +567,7 @@
   background: #ffffff;
   color: var(--agentos-text);
   font: inherit;
-  font-size: 0.92rem;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -881,8 +891,8 @@
     border-radius: 10px;
   }
 
-  .agentos-voice-stage__workspace-title {
-    font-size: 0.94rem;
+  .agentos-wrap .agentos-voice-stage__workspace-title {
+    font-size: 15px !important;
   }
 
   .agentos-voice-stage__eyebrow,
@@ -892,7 +902,7 @@
   }
 
   .agentos-session-meta__summary {
-    font-size: 0.88rem;
+    font-size: 14px;
   }
 
   .agentos-workspace__inner--main {
@@ -1004,7 +1014,7 @@
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
-    font-size: 0.76rem;
+    font-size: 12px;
     line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
@@ -1119,7 +1129,7 @@
   background: var(--agentos-surface, #fff);
   color: var(--agentos-text, #222);
 }
-.agentos-tool-approval p { margin: 6px 0; }
+.agentos-tool-approval p { --agentos-paragraph-margin: 6px 0; }
 .agentos-tool-approval pre { max-height: 140px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .agentos-tool-approval > div { display: flex; flex-wrap: wrap; gap: 8px; }
 
